@@ -7,7 +7,6 @@
 
 #include "../config/config.h"
 #include "../log.h"
-#include "../net/avatar.h"
 #include "art.h"
 #include "controls.h"
 #include "dialog.h"
@@ -314,7 +313,7 @@ static tile_t *new_tile(int sec, uint32_t top, uint32_t bottom) {
 static void tile_owner(tile_t *t, int account) {
     const char *name = account >= 0 ? app_psn_account_name(account) : "";
     if (!name[0]) return;
-    lv_obj_t *b = ctl_rect(t->tile, 44, 44, LV_RADIUS_CIRCLE, 0, LV_OPA_COVER);
+    lv_obj_t *b = ctl_rect(t->tile, ART_AVATAR_TILE, ART_AVATAR_TILE, LV_RADIUS_CIRCLE, 0, LV_OPA_COVER);
     ctl_grad(b, COL_PSN, COL_PSN_DEEP);
     char ini[3] = { name[0], name[1], 0 };
     for (int i = 0; i < 2; i++)
@@ -322,7 +321,7 @@ static void tile_owner(tile_t *t, int account) {
     lv_obj_center(ctl_label(b, FONT_SMALL, COL_TEXT, ini));
     lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -10, -10);
     const config_psn_t *p = config_psn_at(account);
-    ctl_avatar_set(b, p ? avatar_image(p->account_id) : NULL);
+    ctl_avatar_set(b, p ? art_avatar(p->account_id, ART_AVATAR_TILE) : NULL);
 }
 
 /* the art is made for the focused size and zooms down with the tile */
@@ -663,7 +662,7 @@ static void build_topbar(void) {
     lv_obj_set_size(g.pad_box, 82, 50);
     g.pad_dot = ctl_dot(g.pad_box, 12, COL_DIM);
     lv_obj_align(g.pad_dot, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-    g.avatar = ctl_rect(right, 52, 52, LV_RADIUS_CIRCLE, 0, LV_OPA_COVER);
+    g.avatar = ctl_rect(right, ART_AVATAR_TOPBAR, ART_AVATAR_TOPBAR, LV_RADIUS_CIRCLE, 0, LV_OPA_COVER);
     ctl_grad(g.avatar, COL_PSN, COL_PSN_DEEP);
     g.avatar_lbl = ctl_label(g.avatar, FONT_CAPTION, COL_TEXT, "");
     lv_obj_center(g.avatar_lbl);
@@ -689,7 +688,7 @@ static void topbar_refresh(void) {
         lv_label_set_text(g.avatar_lbl, ini);
         lv_obj_clear_flag(g.avatar, LV_OBJ_FLAG_HIDDEN);
         const config_psn_t *p = config_psn_at(account);
-        ctl_avatar_set(g.avatar, p ? avatar_image(p->account_id) : NULL);
+        ctl_avatar_set(g.avatar, p ? art_avatar(p->account_id, ART_AVATAR_TOPBAR) : NULL);
     } else {
         lv_obj_add_flag(g.avatar, LV_OBJ_FLAG_HIDDEN);
     }

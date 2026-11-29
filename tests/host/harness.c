@@ -28,6 +28,8 @@
 #include "net/avatar.h"
 #include "net/update.h"
 #include "platform/tv.h"
+#include "ui/art.h"
+#include "ui/controls.h"
 #include "ui/dialog.h"
 #include "ui/home.h"
 #include "ui/home_internal.h"
@@ -645,78 +647,105 @@ static const unsigned char k_avatar_png[] = {
     0x07, 0xf9, 0xfa, 0x81, 0x4a, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82
 }; /* a 2 x 2 PNG, red on top, blue below */
 
-/* the avatar pictures ctl_avatar_set() put in round avatars under o, and whether each one's
- * initials (its other children) are hidden */
-static int count_avatars(lv_obj_t *o, bool *initials_shown) {
+/* the 2 x 2 PNG (its first n bytes) where the account's picture is kept, written as net/avatar.c
+ * writes one: a new file renamed over the old */
+static void put_avatar(const uint8_t id[8], size_t n) {
+    char path[600], tmp[620];
+    avatar_path(id, path, sizeof(path));
+    snprintf(tmp, sizeof(tmp), "%s.new", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return;
+    fwrite(k_avatar_png, 1, n, f);
+    fclose(f);
+    rename(tmp, path);
+}
+
+/* the avatar pictures ctl_avatar_set() put in round avatars under o, whether each one's initials (its
+ * other children) are hidden, and whether each is drawn as it is, its circle's size (not zoomed) */
+static int count_avatars(lv_obj_t *o, bool *initials_shown, bool *zoomed) {
     int n = 0;
     for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
         lv_obj_t *c = lv_obj_get_child(o, (int32_t)i);
-        if (lv_obj_check_type(c, &lv_img_class) && lv_obj_get_user_data(c) == (void *)0xa7a7) {
+        if (lv_obj_check_type(c, &lv_img_class) && lv_obj_get_user_data(c) == CTL_AVATAR_TAG) {
             n++;
             for (uint32_t k = 0; k < lv_obj_get_child_cnt(o); k++) {
                 lv_obj_t *sib = lv_obj_get_child(o, (int32_t)k);
                 if (sib != c && !lv_obj_has_flag(sib, LV_OBJ_FLAG_HIDDEN)) *initials_shown = true;
             }
-        } else n += count_avatars(c, initials_shown);
+            const lv_img_dsc_t *d = lv_img_get_src(c);
+            if (lv_img_get_zoom(c) != LV_IMG_ZOOM_NONE || !d || d->header.w != (uint32_t)lv_obj_get_width(o) ||
+                d->header.h != (uint32_t)lv_obj_get_height(o))
+                *zoomed = true;
+        } else n += count_avatars(c, initials_shown, zoomed);
     }
     return n;
 }
 
-/* net/avatar.c: a kept picture shows without the network, a broken one leaves the initials, and
- * signing out deletes it */
+/* net/avatar.c keeps each account's picture next to hotaru.conf and moves its generation on when one
+ * arrives or goes; ui/art.c decodes a picture once for every round avatar: a kept picture shows
+ * without the network, a broken one leaves the initials, and signing out deletes it */
 static void test_avatar(void) {
     const uint8_t kept[8] = { 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8 };
     const uint8_t broken[8] = { 0xb1, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8 };
     const uint8_t none[8] = { 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8 };
-    char path[600];
-    snprintf(path, sizeof(path), "%s/avatar-a1a2a3a4a5a6a7a8.png", CONFIG_DIR);
-    FILE *f = fopen(path, "wb");
-    if (f) {
-        fwrite(k_avatar_png, 1, sizeof(k_avatar_png), f);
-        fclose(f);
-    }
-    char bad[600];
-    snprintf(bad, sizeof(bad), "%s/avatar-b1b2b3b4b5b6b7b8.png", CONFIG_DIR);
-    f = fopen(bad, "wb");
-    if (f) {
-        fwrite(k_avatar_png, 1, 20, f); /* cut short */
-        fclose(f);
-    }
-    const lv_img_dsc_t *img = avatar_image(kept);
+    static const lv_coord_t sides[] = { ART_AVATAR_TILE, ART_AVATAR_TOPBAR, ART_AVATAR_ROW, ART_AVATAR_SUMMARY };
+    char path[600], want[600];
+    avatar_path(kept, path, sizeof(path));
+    snprintf(want, sizeof(want), "%s/avatar-a1a2a3a4a5a6a7a8.png", CONFIG_DIR);
+    expect(!strcmp(path, want), "an account's picture is kept next to hotaru.conf, named by its account id");
+    put_avatar(kept, sizeof(k_avatar_png));
+    put_avatar(broken, 20); /* cut short */
+    const lv_img_dsc_t *img = art_avatar(kept, ART_AVATAR_TILE);
     const uint8_t *px = img ? img->data : NULL;
-    expect(img && img->header.w == 2 && img->header.h == 2 && px && px[2] == 0xff && px[0] == 0 && px[3] == 0xff,
-           "a kept avatar shows without the network (LVGL's B, G, R, A: the top-left pixel red)");
-    expect(!avatar_image(broken) && !avatar_image(none), "a broken or missing picture leaves the initials");
+    size_t low = img ? ((size_t)img->header.h - 1) * img->header.w * 4 : 0; /* the bottom-left pixel */
+    expect(img && px && img->header.w == ART_AVATAR_TILE && img->header.h == ART_AVATAR_TILE && px[2] == 0xff &&
+               px[0] == 0 && px[3] == 0xff && px[low] == 0xff && px[low + 2] == 0,
+           "a kept avatar shows without the network, scaled to its circle (LVGL's B, G, R, A: red on top, blue below)");
+    bool each = true;
+    for (size_t k = 0; k < sizeof(sides) / sizeof(sides[0]); k++) {
+        const lv_img_dsc_t *d = art_avatar(kept, sides[k]);
+        each = each && d && d->header.w == (uint32_t)sides[k] && d->header.h == (uint32_t)sides[k];
+    }
+    expect(each && art_avatar(kept, ART_AVATAR_TILE) == img && !art_avatar(kept, ART_AVATAR_TILE + 1),
+           "the picture is scaled once to each round avatar's side, and to no other");
+    expect(!art_avatar(broken, ART_AVATAR_TILE) && !art_avatar(none, ART_AVATAR_TILE),
+           "a broken or missing picture leaves the initials");
+
+    /* an arrival and a sign-out move the generation on: the UI decodes again only what changed */
+    unsigned gen = avatar_generation();
+    int at = config_psn_add_id(kept); /* signed in: its arrival is kept */
+    avatar_fetch(kept, "token");      /* without libcurl: the kept file arrives as a fetched one would */
+    bool arrived = avatar_poll();
+    expect(at >= 0 && arrived && avatar_generation() == gen + 1 && art_avatar(kept, ART_AVATAR_TILE) == img,
+           "an arriving avatar moves the generation on, and the same picture is not decoded again");
+    put_avatar(kept, sizeof(k_avatar_png)); /* a new picture */
+    avatar_fetch(kept, "token");
+    avatar_poll();
+    const lv_img_dsc_t *again = art_avatar(kept, ART_AVATAR_TILE);
+    expect(again && again != img && avatar_generation() == gen + 2, "a new picture for the account is decoded again");
+    config_psn_remove(at);
     avatar_forget(kept);
-    expect(!avatar_image(kept) && access(path, F_OK) != 0, "signing out deletes the account's picture");
+    expect(avatar_generation() == gen + 3 && !art_avatar(kept, ART_AVATAR_TILE) && access(path, F_OK) != 0,
+           "signing out deletes the account's picture and moves the generation on: the UI drops it");
 
     /* a picture that arrives for an account signed out meanwhile is dropped with its file */
     char late[600];
-    snprintf(late, sizeof(late), "%s/avatar-c1c2c3c4c5c6c7c8.png", CONFIG_DIR);
-    f = fopen(late, "wb");
-    if (f) {
-        fwrite(k_avatar_png, 1, sizeof(k_avatar_png), f);
-        fclose(f);
-    }
+    avatar_path(none, late, sizeof(late));
+    put_avatar(none, sizeof(k_avatar_png));
+    gen = avatar_generation();
     avatar_fetch(none, "token");
-    expect(config_psn_find(none) < 0 && !avatar_poll() && access(late, F_OK) != 0,
-           "an avatar that arrives after its account signed out is dropped with its file");
+    expect(config_psn_find(none) < 0 && !avatar_poll() && access(late, F_OK) != 0 && avatar_generation() == gen,
+           "an avatar that arrives after its account signed out is dropped with its file, the UI left as it is");
 
-    /* signing out frees the account's slot: more accounts than slots, one after another, all get one */
+    /* the cache has no fixed size: more accounts than the app holds, one after another, all get a picture */
     int got = 0;
     for (int i = 0; i < 12; i++) {
         uint8_t id[8] = { 0xd0, (uint8_t)i, 0, 0, 0, 0, 0, 0 };
-        char p2[600];
-        snprintf(p2, sizeof(p2), "%s/avatar-d0%02x000000000000.png", CONFIG_DIR, i);
-        f = fopen(p2, "wb");
-        if (f) {
-            fwrite(k_avatar_png, 1, sizeof(k_avatar_png), f);
-            fclose(f);
-        }
-        if (avatar_image(id)) got++;
+        put_avatar(id, sizeof(k_avatar_png));
+        if (art_avatar(id, ART_AVATAR_ROW)) got++;
         avatar_forget(id);
     }
-    expect(got == 12, "a signed-out account's slot is free again for the next one");
+    expect(got == 12, "a signed-out account's picture makes room for the next one");
 }
 
 /* net/update.c: the latest release's tag (vMAJOR.MINOR) against the installed version (three numbers) */
@@ -1690,27 +1719,23 @@ int main(int argc, char **argv) {
     {
         const uint8_t *aid = config_psn_at(0)->account_id;
         char ap[600];
-        snprintf(ap, sizeof(ap), "%s/avatar-%02x%02x%02x%02x%02x%02x%02x%02x.png", CONFIG_DIR, aid[0], aid[1], aid[2],
-                 aid[3], aid[4], aid[5], aid[6], aid[7]);
-        bool shown_before = false;
-        int before = count_avatars(lv_scr_act(), &shown_before);
-        FILE *af = fopen(ap, "wb");
-        if (af) {
-            fwrite(k_avatar_png, 1, sizeof(k_avatar_png), af);
-            fclose(af);
-        }
+        avatar_path(aid, ap, sizeof(ap));
+        bool shown_before = false, zoomed = false;
+        int before = count_avatars(lv_scr_act(), &shown_before, &zoomed);
+        put_avatar(aid, sizeof(k_avatar_png));
         avatar_fetch(aid, "token"); /* without libcurl: the kept file arrives as a fetched one would */
         pump(200);
         bool initials_shown = false;
-        int pics = count_avatars(lv_scr_act(), &initials_shown);
+        int pics = count_avatars(lv_scr_act(), &initials_shown, &zoomed);
         bool row = false;
         lv_obj_t *name = find_visible_text(lv_scr_act(), app_psn_account_name(0));
         for (lv_obj_t *up = name; up && !row; up = lv_obj_get_parent(up)) {
             bool dummy = false;
-            row = count_avatars(up, &dummy) > 0 && up != lv_scr_act();
+            row = count_avatars(up, &dummy, &dummy) > 0 && up != lv_scr_act();
         }
         expect(before == 0 && pics >= 3 && !initials_shown && row,
                "an arriving avatar replaces the initials on the account's tiles, the top bar and its Settings row");
+        expect(pics && !zoomed, "each round avatar shows a picture made at its size, drawn without zoom");
         unlink(ap); /* the later steps run without it, as before */
     }
     key(SDLK_RETURN);

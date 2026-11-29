@@ -30,8 +30,9 @@ src/
   ui/               ui.[ch] screen assembly and the key sink; home.[ch] + home_settings.c the main menu;
                     stream_menu.[ch] the menu over a running stream; register.[ch] "Add a console";
                     dialog.[ch] confirm card and passcode sheet; controls.[ch] focus-driven controls;
-                    motion.[ch] tweens; art.[ch] device illustrations; theme.[ch] tokens and styles;
-                    widgets.[ch], logo.[ch], log_view.[ch], splash.[ch], qr.[ch]
+                    motion.[ch] tweens; art.[ch] device illustrations and the account avatars, decoded and
+                    scaled once per size; theme.[ch] tokens and styles; widgets.[ch], logo.[ch], log_view.[ch],
+                    splash.[ch], qr.[ch]
   config/           settings, consoles, PSN accounts, device UID; one key=value file (config.h)
   chiaki/           session.h: the libchiaki wrapper API; session_real.c the real backend
                     (HOTARU_HAVE_LIBCHIAKI), session.c the simulation (host tests, simulator)
@@ -39,7 +40,7 @@ src/
                     has); feeder.[ch] media worker threads; pacer.[ch] even playout cadence for "Smooth playback"
   net/              update.[ch]: is a newer release out (GitHub's latest release, once per launch);
                     avatar.[ch]: each PSN account's avatar, fetched after sign-in and Refresh consoles, kept
-                    next to hotaru.conf and decoded for the UI
+                    next to hotaru.conf (no LVGL: ui/art.c decodes it when avatar_generation() moves on)
   vendor/           qrcodegen.[ch]: Nayuki's QR encoder, unmodified
 tests/host/         macOS behaviour tests (shim/ fakes <linux/input.h>)
 sim/                macOS simulator: the whole app in a window

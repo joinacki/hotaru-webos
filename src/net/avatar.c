@@ -1,4 +1,4 @@
-/* net/avatar.c - the PSN accounts' avatar pictures (see avatar.h). */
+/* net/avatar.c - the PSN accounts' avatar pictures, fetched and kept (see avatar.h). */
 #include "avatar.h"
 
 #include <SDL.h>
@@ -10,16 +10,14 @@
 
 #include "../config/config.h"
 #include "../log.h"
-#include "src/extra/libs/png/lodepng.h"
 
 #ifdef HOTARU_HAVE_LIBCHIAKI
 #include <curl/curl.h>
 #include <json-c/json.h>
 #endif
 
-#define AVATAR_SLOTS     (CONFIG_MAX_ACCOUNTS * 2)
-#define AVATAR_SIDE_MAX  1024 /* a bigger picture is not an avatar: not decoded */
-#define AVATAR_BODY_MAX  (2 * 1024 * 1024)
+#define AVATAR_READY     (CONFIG_MAX_ACCOUNTS * 2)
+#define AVATAR_BODY_MAX  AVATAR_FILE_MAX /* an answer: the profile or the picture */
 #define AVATAR_TIMEOUT_S 20L
 /* the Remote Play sign-in only has the psn:clientapp scope: the newer profile API refuses it (403),
  * the older community one (the base URL the PS4 wake-up in chiaki's holepunch.c asks for too) is
@@ -29,113 +27,36 @@
 #define PROFILE_ME_URL   "https://m.np.playstation.com/api/userProfile/v1/internal/users/me/profiles"
 #define PROFILE_ID_URL   "https://m.np.playstation.com/api/userProfile/v1/internal/users/%llu/profiles"
 
-typedef struct {
-    bool used, loaded;
-    uint8_t id[8];
-    lv_img_dsc_t dsc;
-    uint8_t *pixels, *old; /* old: the previous picture, freed one reload later (an image may still show it) */
-} slot_t;
-
-static slot_t g_slots[AVATAR_SLOTS];
 static SDL_mutex *g_lock;
-static uint8_t g_ready[AVATAR_SLOTS][8]; /* under g_lock: accounts whose file was just written */
+static uint8_t g_ready[AVATAR_READY][8]; /* under g_lock: accounts whose file was just written */
 static int g_ready_n;
+static unsigned g_gen; /* main thread */
 
 /* ---------- the kept file ---------- */
 
-static void file_path(const uint8_t id[8], char *out, size_t cap) {
+void avatar_path(const uint8_t account_id[8], char *out, size_t cap) {
+    const uint8_t *a = account_id;
     char dir[512];
     snprintf(dir, sizeof(dir), "%s", config_path());
     char *slash = strrchr(dir, '/');
     if (slash) *slash = '\0';
     else snprintf(dir, sizeof(dir), ".");
-    snprintf(out, cap, "%s/avatar-%02x%02x%02x%02x%02x%02x%02x%02x.png", dir, id[0], id[1], id[2], id[3], id[4], id[5],
-             id[6], id[7]);
+    snprintf(out, cap, "%s/avatar-%02x%02x%02x%02x%02x%02x%02x%02x.png", dir, a[0], a[1], a[2], a[3], a[4], a[5], a[6],
+             a[7]);
 }
 
-static slot_t *slot_of(const uint8_t id[8], bool make) {
-    for (int i = 0; i < AVATAR_SLOTS; i++)
-        if (g_slots[i].used && !memcmp(g_slots[i].id, id, 8)) return &g_slots[i];
-    if (!make) return NULL;
-    for (int i = 0; i < AVATAR_SLOTS; i++)
-        if (!g_slots[i].used) {
-            memset(&g_slots[i], 0, sizeof(g_slots[i]));
-            g_slots[i].used = true;
-            memcpy(g_slots[i].id, id, 8);
-            return &g_slots[i];
-        }
-    return NULL;
-}
-
-/* decode the kept PNG once into LVGL's 32-bit colour (B, G, R, A in memory) */
-static void slot_load(slot_t *s) {
-    s->loaded = true;
-    char path[600];
-    file_path(s->id, path, sizeof(path));
-    if (access(path, R_OK) != 0) return;
-    /* read with stdio: LVGL's lodepng opens files through lv_fs, which has no drive in this app */
-    FILE *f = fopen(path, "rb");
-    if (!f) return;
-    unsigned char *png = NULL;
-    long len = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
-    if (len > 0 && len <= AVATAR_BODY_MAX && fseek(f, 0, SEEK_SET) == 0 && (png = malloc((size_t)len)) &&
-        fread(png, 1, (size_t)len, f) != (size_t)len) {
-        free(png);
-        png = NULL;
-    }
-    fclose(f);
-    if (!png) return;
-    unsigned char *rgba = NULL;
-    unsigned w = 0, h = 0;
-    unsigned err = lodepng_decode32(&rgba, &w, &h, png, (size_t)len);
-    free(png);
-    if (err || !rgba || !w || !h || w > AVATAR_SIDE_MAX || h > AVATAR_SIDE_MAX) {
-        if (err) log_msg("avatar: a kept picture was not decoded: %s", lodepng_error_text(err));
-        free(rgba);
-        return;
-    }
-    for (size_t i = 0; i < (size_t)w * h; i++) { /* RGBA -> BGRA */
-        unsigned char r = rgba[i * 4];
-        rgba[i * 4] = rgba[i * 4 + 2];
-        rgba[i * 4 + 2] = r;
-    }
-    free(s->old);
-    s->old = s->pixels;
-    s->pixels = rgba;
-    memset(&s->dsc, 0, sizeof(s->dsc));
-    s->dsc.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
-    s->dsc.header.w = w;
-    s->dsc.header.h = h;
-    s->dsc.data_size = (uint32_t)(w * h * 4);
-    s->dsc.data = s->pixels;
-}
-
-const lv_img_dsc_t *avatar_image(const uint8_t account_id[8]) {
-    slot_t *s = slot_of(account_id, true);
-    if (!s) return NULL;
-    if (!s->loaded) slot_load(s);
-    return s->pixels ? &s->dsc : NULL;
-}
+unsigned avatar_generation(void) { return g_gen; }
 
 void avatar_forget(const uint8_t account_id[8]) {
     char path[600];
-    file_path(account_id, path, sizeof(path));
+    avatar_path(account_id, path, sizeof(path));
     unlink(path);
-    slot_t *s = slot_of(account_id, false);
-    if (s) { /* the slot is free again; its picture may still be on screen until the UI refreshes, so
-              * it is parked and freed at the next sign-out */
-        static uint8_t *parked;
-        free(parked);
-        parked = s->pixels;
-        free(s->old);
-        s->pixels = s->old = NULL;
-        s->used = s->loaded = false; /* dsc stays as it is until slot_of() reuses the slot */
-    }
+    g_gen++;
 }
 
 bool avatar_poll(void) {
     if (!g_lock) return false;
-    uint8_t ready[AVATAR_SLOTS][8];
+    uint8_t ready[AVATAR_READY][8];
     SDL_LockMutex(g_lock);
     int n = g_ready_n;
     memcpy(ready, g_ready, sizeof(ready));
@@ -143,14 +64,13 @@ bool avatar_poll(void) {
     SDL_UnlockMutex(g_lock);
     int got = 0;
     for (int i = 0; i < n; i++) {
-        if (config_psn_find(ready[i]) < 0) { /* signed out while it was fetched: no slot, no file */
+        if (config_psn_find(ready[i]) < 0) { /* signed out while it was fetched: no file */
             char path[600];
-            file_path(ready[i], path, sizeof(path));
+            avatar_path(ready[i], path, sizeof(path));
             unlink(path);
             continue;
         }
-        slot_t *s = slot_of(ready[i], true);
-        if (s) slot_load(s);
+        g_gen++;
         got++;
     }
     return got > 0;
@@ -250,7 +170,7 @@ static bool save_png(const uint8_t id[8], const struct body *b) {
         return false;
     }
     char path[600], tmp[620];
-    file_path(id, path, sizeof(path));
+    avatar_path(id, path, sizeof(path));
     snprintf(tmp, sizeof(tmp), "%s.XXXXXX", path); /* one per fetch, 0600 from the start */
     int fd = mkstemp(tmp);
     if (fd < 0) return false;
@@ -287,22 +207,25 @@ static long legacy_profile(const char *token, struct body *out) {
 }
 
 static int fetch_thread(void *data) {
-    job_t *job = data;
+    job_t job; /* the thread's own copy, its token scrubbed from the heap at once */
+    memcpy(&job, data, sizeof(job));
+    memset(data, 0, sizeof(job));
+    free(data);
     struct body prof = { 0 }, pic = { 0 };
     char url[1024] = "";
-    long st = legacy_profile(job->token, &prof);
+    long st = legacy_profile(job.token, &prof);
     if (st != 200 && st != 401) {
         if (st > 0) log_msg("avatar: the community profile answered HTTP %ld, trying the newer one", st);
         free(prof.data);
         memset(&prof, 0, sizeof(prof));
-        st = http_get(PROFILE_ME_URL, job->token, &prof);
+        st = http_get(PROFILE_ME_URL, job.token, &prof);
     }
     if (st >= 400 && st != 401) { /* "me" not taken: the account by its number */
         free(prof.data);
         memset(&prof, 0, sizeof(prof));
         char by_id[200];
-        snprintf(by_id, sizeof(by_id), PROFILE_ID_URL, id_number(job->id));
-        st = http_get(by_id, job->token, &prof);
+        snprintf(by_id, sizeof(by_id), PROFILE_ID_URL, id_number(job.id));
+        st = http_get(by_id, job.token, &prof);
     }
     if (st != 200) {
         if (st > 0) log_msg("avatar: PSN profile answered HTTP %ld%s", st, st == 401 ? " (token expired)" : "");
@@ -310,16 +233,15 @@ static int fetch_thread(void *data) {
         log_msg("avatar: the PSN profile names no avatar");
     } else if ((st = http_get(url, NULL, &pic)) != 200) {
         if (st > 0) log_msg("avatar: the picture answered HTTP %ld", st);
-    } else if (save_png(job->id, &pic)) {
+    } else if (save_png(job.id, &pic)) {
         log_msg("avatar: kept (%zu bytes)", pic.len);
         SDL_LockMutex(g_lock);
-        if (g_ready_n < AVATAR_SLOTS) memcpy(g_ready[g_ready_n++], job->id, 8);
+        if (g_ready_n < AVATAR_READY) memcpy(g_ready[g_ready_n++], job.id, 8);
         SDL_UnlockMutex(g_lock);
     }
     free(prof.data);
     free(pic.data);
-    memset(job->token, 0, sizeof(job->token));
-    free(job);
+    memset(job.token, 0, sizeof(job.token));
     return 0;
 }
 
@@ -346,12 +268,12 @@ void avatar_fetch(const uint8_t account_id[8], const char *access_token) {
 void avatar_fetch(const uint8_t account_id[8], const char *access_token) {
     (void)access_token;
     char path[600];
-    file_path(account_id, path, sizeof(path));
+    avatar_path(account_id, path, sizeof(path));
     if (access(path, F_OK) != 0) return;
     if (!g_lock) g_lock = SDL_CreateMutex();
     if (!g_lock) return;
     SDL_LockMutex(g_lock);
-    if (g_ready_n < AVATAR_SLOTS) memcpy(g_ready[g_ready_n++], account_id, 8);
+    if (g_ready_n < AVATAR_READY) memcpy(g_ready[g_ready_n++], account_id, 8);
     SDL_UnlockMutex(g_lock);
 }
 
