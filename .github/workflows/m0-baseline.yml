@@ -1,0 +1,52 @@
+name: M0 baseline acceptance
+
+on:
+  pull_request:
+    branches: ['baseline/v0.3.0']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    name: Stable ARM IPK baseline
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify unchanged upstream sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=49b976cad3d56ebfe568ff32046381ae7ea93217
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --exit-code "$base" HEAD -- src appinfo.json CMakeLists.txt cmake scripts build.sh chiaki-ng assets LICENSE LICENSES THIRD_PARTY_NOTICES.md .github/actions/build-ipk
+          test "$(git -C chiaki-ng rev-parse HEAD)" = 43728af2e639fecb8a7af1cd68c29820a40de973
+          test "$(uname -s)-$(uname -m)" = Darwin-arm64
+          echo "BASELINE_SOURCE_IDENTITY=PASS"
+
+      - name: Build original v0.3.0 package
+        uses: ./.github/actions/build-ipk
+        with:
+          version: 0.3.0
+
+      - name: Require actual Remote Play and hardware media
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s out/chiaki-lib-staging/lib/libchiaki.a
+          test -s out/chiaki-lib-staging/link.txt
+          test -s out/build/hotaru
+          grep -F -- '-DHOTARU_HAVE_LIBCHIAKI=1' out/build/CMakeFiles/hotaru.dir/flags.make
+          grep -F -- '-DHOTARU_HAVE_NDL=1' out/build/CMakeFiles/hotaru.dir/flags.make
+          echo "SOURCE_BUILD=PASS"
+          python3 tests/baseline/validate_ipk.py dist/com.renjfk.hotaru_0.3.0_arm.ipk
+          shasum -a 256 dist/com.renjfk.hotaru_0.3.0_arm.ipk
+          echo "DEVICE_INSTALL=NOT_RUN"
+          echo "HARDWARE_ACCEPTANCE=NOT_RUN"
