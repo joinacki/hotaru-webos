@@ -23,7 +23,9 @@ this repository they come with their sources (the `chiaki-ng` submodule, the dep
 | [GF-Complete](https://github.com/ceph/gf-complete) | chiaki-ng's submodule | BSD-3-Clause | 2013 James S. Plank, Ethan L. Miller, Kevin M. Greenan and others | `licenses/gf-complete.txt` |
 | [nanopb](https://jpa.kapsi.fi/nanopb/) | 0.4.9.2 | Zlib | 2011 Petteri Aimonen | `licenses/nanopb.txt` |
 
-Not part of the package: SDL2 and NDL DirectMedia are the TV's own libraries, linked dynamically.
+The M1 Bluetooth report layout and native LS2 approach reference [punktfunk/client-webos](https://github.com/punktfunk/client-webos) at `229c3c217e10464df52dca094222abeca8ffaff7`, dual-licensed MIT OR Apache-2.0, Copyright (c) 2026 dyptan-io. The MIT notice is retained in `licenses/punktfunk-MIT.txt`; this C implementation uses the documented report layout and LS2 ABI rather than linking the Rust project.
+
+Not part of the package: SDL2, NDL DirectMedia, Luna Service 2 and GLib are the TV's own libraries, loaded dynamically as needed.
 
 The console and controller illustrations are original drawings made for this project
 ([design/menu/art](design/menu/art/README.md)).

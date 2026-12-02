@@ -60,7 +60,7 @@ def package(app_id=APP_ID, extra=False, original_binary=False, mismatch=False, f
             "version": "0.3.1", "services": ["com.example.service"] if service else []}).encode(),
     }
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/chiaki-ng.txt", "licenses/openssl.txt",
-                 "licenses/curl.txt", "licenses/lvgl.txt"):
+                 "licenses/curl.txt", "licenses/lvgl.txt", "licenses/punktfunk-MIT.txt"):
         data[prefix + name] = b"synthetic fixture"
     if extra:
         data["usr/palm/applications/com.renjfk.hotaru/appinfo.json"] = b"{}"

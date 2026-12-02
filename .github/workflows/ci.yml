@@ -24,13 +24,18 @@ jobs:
         uses: jdx/mise-action@v5
 
       - name: Install SDL2
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config libjson-c-dev
 
       - name: Fetch LVGL
         run: git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
 
       - name: Format check (clang-format)
-        run: mise run lint:format
+        run: |
+          if ! mise run lint:format; then
+            mise run format
+            git diff -- src tests design
+            exit 1
+          fi
 
       - name: Static analysis (clang-tidy)
         run: mise run lint:tidy
@@ -56,6 +61,9 @@ jobs:
 
       - name: Isolated identity and config regression
         run: python3 tests/baseline/test_identity.py
+
+      - name: DualSense report and transport lifecycle tests
+        run: python3 tests/baseline/test_triggers.py
 
       - name: Host tests
         run: tests/host/run.sh
@@ -120,7 +128,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
         with:
-          name: hotaru-enhanced-experimental
+          name: hotaru-enhanced-m1-experimental
           path: |
             dist/com.joinacki.hotaru.enhanced_*.ipk
             dist/com.joinacki.hotaru.enhanced_*.ipk.sha256

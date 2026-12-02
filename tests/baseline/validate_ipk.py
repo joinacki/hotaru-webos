@@ -100,7 +100,7 @@ def validate(path):
     for value in ("com.renjfk.hotaru", "/tmp/hotaru.log", "/tmp/hotaru-probe", "renjfk/hotaru-webos"):
         require(value.encode() not in elf, "upstream runtime identity " + value)
     print("PACKAGE_IDENTITY=PASS\nRUNTIME_IDENTITY_STRINGS=PASS")
-    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/chiaki-ng.txt", "licenses/openssl.txt", "licenses/curl.txt", "licenses/lvgl.txt"):
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/chiaki-ng.txt", "licenses/openssl.txt", "licenses/curl.txt", "licenses/lvgl.txt", "licenses/punktfunk-MIT.txt"):
         require(bool(data.get(prefix + name)), "missing " + name)
     print("IPK_BUILD=PASS\nARM_ELF_VALIDATION=PASS\nLICENSE_FILES_PRESENT=PASS")
     print("LICENSE_VALIDATION=PARTIAL\nSECURITY_AUDIT=NOT_RUN")
