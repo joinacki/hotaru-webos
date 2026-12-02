@@ -54,7 +54,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install SDL2
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config libjson-c-dev
 
       - name: Fetch LVGL
         run: git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl

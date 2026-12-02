@@ -726,7 +726,7 @@ bool session_start(const config_host_t *host, const stream_settings_t *stream) {
     g_trigger_accept = enable_dualsense;
     if (g_lock) SDL_UnlockMutex(g_lock);
     bool started = host->via_psn && !host->addr[0] ? session_start_psn(host, stream, enable_dualsense)
-                                                  : session_start_lan(host, stream, enable_dualsense);
+                                                   : session_start_lan(host, stream, enable_dualsense);
     if (!started) {
         if (g_lock) SDL_LockMutex(g_lock);
         g_trigger_accept = g_trigger_pending = false;

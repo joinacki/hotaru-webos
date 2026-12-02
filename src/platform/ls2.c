@@ -132,7 +132,8 @@ static bool on_reply(LSHandle *handle, LSMessage *message, void *ctx) {
 }
 
 bool ls2_send_trigger_report(const char *address, const uint8_t report[78]) {
-    if (g.blocked || !g.handle || !g.context || g.result == LS2_PENDING || !trigger_address_valid(address)) return false;
+    if (g.blocked || !g.handle || !g.context || g.result == LS2_PENDING || !trigger_address_valid(address))
+        return false;
     char payload[384];
     int n = snprintf(payload, sizeof(payload), "{\"address\":\"%s\",\"reportData\":[", address);
     if (n < 0 || (size_t)n >= sizeof(payload)) return false;

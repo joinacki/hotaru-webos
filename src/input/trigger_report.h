@@ -8,9 +8,7 @@
 #define TRIGGER_EFFECT_LEN 11
 #define TRIGGER_REPORT_LEN 78
 
-typedef struct {
-    uint8_t left[TRIGGER_EFFECT_LEN], right[TRIGGER_EFFECT_LEN];
-} trigger_effects_t;
+typedef struct { uint8_t left[TRIGGER_EFFECT_LEN], right[TRIGGER_EFFECT_LEN]; } trigger_effects_t;
 
 bool trigger_address_valid(const char *address);
 void trigger_effect_normalize(uint8_t effect[TRIGGER_EFFECT_LEN]);
