@@ -496,11 +496,20 @@ static void fill_video_profile(ChiakiConnectInfo *info, const config_host_t *hos
     info->video_profile.codec = codec;
 }
 
+static void haptics_frame_cb(uint8_t *buf, size_t size, void *user) {
+    (void)user;
+    dualsense_haptics_frame(buf, size);
+}
+
 /* libchiaki startup shared by both paths: media, callbacks + chiaki_session_start */
 static bool session_begin(const stream_settings_t *stream) {
     media_begin(stream);
     ChiakiAudioSink sink = { .user = NULL, .header_cb = audio_header_cb, .frame_cb = audio_frame_cb };
     chiaki_session_set_audio_sink(&g_session, &sink);
+    if (g_session.connect_info.enable_dualsense) {
+        ChiakiAudioSink haptics = { .user = NULL, .frame_cb = haptics_frame_cb };
+        chiaki_session_set_haptics_sink(&g_session, &haptics);
+    }
     chiaki_session_set_event_cb(&g_session, session_event_cb, NULL);
     chiaki_session_set_video_sample_cb(&g_session, video_sample_cb, NULL);
     ChiakiErrorCode err = chiaki_session_start(&g_session);

@@ -1109,7 +1109,7 @@ static void session_ev(const session_event_t *ev) {
             notify(APP_CHANGED_PIN);
             break;
         case SESSION_EV_RUMBLE:
-            if (config_get()->input.rumble) input_rumble(ev->rumble_left, ev->rumble_right);
+            if (config_get()->input.rumble && !dualsense_haptics_active()) input_rumble(ev->rumble_left, ev->rumble_right);
             break;
         case SESSION_EV_TRIGGER:
             if (g_conn == CONN_STREAMING) dualsense_effects(&ev->triggers, ev->pad_epoch);
@@ -1158,6 +1158,7 @@ void app_tick(void) {
 
     /* while streaming (and the menu is not up), forward the pad to the console (~120 Hz) */
     bool fwd = g_conn == CONN_STREAMING && input_streaming();
+    dualsense_haptics_enable(fwd && config_get()->input.rumble);
     if (!fwd && g_pad_fwd && g_conn == CONN_STREAMING) {
         session_pad_t idle = { 0 }; /* the menu opened: nothing stays held on the console */
         session_set_pad(&idle);

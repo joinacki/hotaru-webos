@@ -1,6 +1,7 @@
 /* Trigger effects are latest-state, never an unbounded queue. Only the main
  * thread calls transport functions; a pad epoch fences old session events. */
 #include "dualsense.h"
+#include "haptics.h"
 
 #include <SDL.h>
 #include <string.h>
@@ -15,10 +16,45 @@ static uint8_t g_seq;
 static Uint32 g_next_send;
 static trigger_effects_t g_effects;
 
+/* The producer is libchiaki's callback; only the main thread sends to LS2. */
+static SDL_SpinLock g_haptic_lock;
+static haptic_queue_t g_haptic_queue;
+static bool g_haptic_on, g_haptic_failed, g_haptic_stop, g_haptic_live, g_sent_haptic, g_sent_silence;
+static unsigned g_haptic_tail, g_haptic_phase, g_haptic_acks;
+static uint8_t g_haptic_counter;
+static Uint32 g_haptic_next;
+
+bool dualsense_haptics_active(void) { return g_haptic_on && g_haptic_live && !g_haptic_failed; }
+
 unsigned dualsense_epoch(void) { return (unsigned)SDL_AtomicGet(&g_epoch); }
 bool dualsense_ready(void) { return g_online && g_ready && !g_failed; }
 
+void dualsense_haptics_enable(bool on) {
+    on = on && dualsense_ready() && !g_haptic_failed;
+    if (on == g_haptic_on) return;
+    SDL_AtomicLock(&g_haptic_lock);
+    g_haptic_on = on;
+    haptic_clear(&g_haptic_queue);
+    SDL_AtomicUnlock(&g_haptic_lock);
+    g_haptic_tail = 0;
+    if (on) {
+        g_haptic_next = SDL_GetTicks();
+        g_haptic_phase = 0;
+        g_haptic_acks = 0;
+    } else if (g_haptic_live) {
+        g_haptic_stop = true;
+    }
+}
+
+void dualsense_haptics_frame(const uint8_t *pcm, size_t size) {
+    /* Never wait on the media callback, or perform a Luna call from it. */
+    if (!SDL_AtomicTryLock(&g_haptic_lock)) return;
+    if (g_haptic_on) haptic_push(&g_haptic_queue, pcm, size, SDL_GetTicks());
+    SDL_AtomicUnlock(&g_haptic_lock);
+}
+
 static void invalidate(void) {
+    dualsense_haptics_enable(false);
     SDL_AtomicAdd(&g_epoch, 1);
     g_ready = false;
     g_dirty = false;
@@ -27,6 +63,7 @@ static void invalidate(void) {
 
 void dualsense_reset(void) {
     invalidate();
+    g_haptic_failed = false;
     if (g_address[0] && !g_failed) g_reset = true;
     dualsense_tick();
 }
@@ -34,9 +71,9 @@ void dualsense_reset(void) {
 void dualsense_end_session(void) {
     dualsense_reset();
     Uint32 deadline = SDL_GetTicks() + 550;
-    while ((g_pending || g_reset) && (Sint32)(SDL_GetTicks() - deadline) < 0) {
+    while ((g_pending || g_reset || g_haptic_stop) && (Sint32)(SDL_GetTicks() - deadline) < 0) {
         dualsense_tick();
-        if (g_pending || g_reset) SDL_Delay(2);
+        if (g_pending || g_reset || g_haptic_stop) SDL_Delay(2);
     }
 }
 
@@ -69,11 +106,64 @@ static void failed(void) {
     invalidate();
 }
 
+static bool send_haptic(const haptic_sample_t *samples, bool silence) {
+    uint8_t report[HAPTIC_REPORT_LEN];
+    haptic_report(report, g_seq++, g_haptic_counter++, samples);
+    g_sent_haptic = true;
+    g_sent_silence = silence;
+    g_sent_reset = false;
+    g_pending = ls2_send_haptic_report(g_address, report);
+    if (!g_pending) {
+        g_haptic_failed = true;
+        dualsense_haptics_enable(false);
+        log_msg("haptics: LS2 send failed; coil lane disabled");
+    }
+    return g_pending;
+}
+
+static void haptic_tick(void) {
+    if (!g_haptic_on || !dualsense_ready()) return;
+    Uint32 now = SDL_GetTicks();
+    if ((Sint32)(now - g_haptic_next) < 0) return;
+    /* 32 frames at 3000 Hz: 10, 11, 11 ms; never burst to catch up after a stall. */
+    if ((Sint32)(now - g_haptic_next) >= 10) g_haptic_next = now;
+    g_haptic_next += g_haptic_phase == 0 ? 10 : 11;
+    g_haptic_phase = (g_haptic_phase + 1) % 3;
+    haptic_sample_t samples[HAPTIC_FRAMES];
+    SDL_AtomicLock(&g_haptic_lock);
+    unsigned count = haptic_take(&g_haptic_queue, samples, now, g_haptic_live);
+    SDL_AtomicUnlock(&g_haptic_lock);
+    bool active = false;
+    for (unsigned i = 0; i < count; i++) {
+        if (samples[i].left || samples[i].right) active = true;
+    }
+    if (active) {
+        g_haptic_live = true; /* even a failed request could have reached the device */
+        g_haptic_tail = 3;
+        send_haptic(samples, false);
+    } else if (g_haptic_tail) {
+        g_haptic_tail--;
+        send_haptic(NULL, true);
+        if (!g_haptic_tail && g_pending) g_haptic_live = false;
+    }
+}
+
 void dualsense_tick(void) {
     ls2_result_t result = ls2_poll();
     if (g_pending && result != LS2_PENDING) {
         g_pending = false;
-        if (result != LS2_OK) {
+        if (g_sent_haptic) {
+            if (result != LS2_OK) {
+                g_haptic_failed = true;
+                dualsense_haptics_enable(false);
+                if (!g_sent_silence) g_haptic_stop = true;
+                log_msg("haptics: LS2 reply failed; coil lane disabled");
+            } else if (!g_sent_silence) {
+                g_haptic_acks++;
+                if (g_haptic_acks == 1) log_event(LOG_OK, "INPUT", "DualSense native haptics report acknowledged");
+                else if (g_haptic_acks % 940 == 0) log_msg("haptics: %u active coil reports acknowledged", g_haptic_acks);
+            }
+        } else if (result != LS2_OK) {
             /* A failed active report may have reached the pad: attempt a reset once. */
             if (!g_sent_reset) g_reset = true;
             failed();
@@ -88,9 +178,17 @@ void dualsense_tick(void) {
         g_reset = false;
         uint8_t report[TRIGGER_REPORT_LEN];
         trigger_report(report, g_seq++, NULL);
+        g_sent_haptic = false;
         g_sent_reset = true;
         g_pending = ls2_send_trigger_report(g_address, report);
         if (!g_pending) failed();
+        return;
+    }
+    if (g_haptic_stop && g_address[0]) {
+        g_haptic_stop = false;
+        g_haptic_live = false;
+        g_haptic_tail = 0;
+        send_haptic(NULL, true); /* bounded best effort; never retry a failed silence indefinitely */
         return;
     }
     if (!g_online && g_address[0]) {
@@ -103,6 +201,8 @@ void dualsense_tick(void) {
         g_online = true;
         g_failed = false;
         g_seq = 0;
+        g_haptic_counter = 0;
+        g_haptic_failed = false;
         g_next_send = SDL_GetTicks();
         invalidate();
         if (!ls2_open()) {
@@ -116,6 +216,7 @@ void dualsense_tick(void) {
         uint8_t report[TRIGGER_REPORT_LEN];
         trigger_report(report, g_seq++, &g_effects);
         g_dirty = false;
+        g_sent_haptic = false;
         g_sent_reset = false;
         g_next_send = SDL_GetTicks() + 20;
         g_pending = ls2_send_trigger_report(g_address, report);
@@ -123,7 +224,9 @@ void dualsense_tick(void) {
             g_reset = true;
             failed();
         }
+        return;
     }
+    haptic_tick();
 }
 
 void dualsense_shutdown(void) {
@@ -131,7 +234,7 @@ void dualsense_shutdown(void) {
     Uint32 deadline = SDL_GetTicks() + 600;
     do {
         dualsense_tick();
-        if (!g_pending && !g_reset && !g_address[0]) break;
+        if (!g_pending && !g_reset && !g_haptic_stop && !g_address[0]) break;
         SDL_Delay(2);
     } while ((Sint32)(SDL_GetTicks() - deadline) < 0);
     ls2_close();

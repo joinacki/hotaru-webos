@@ -43,6 +43,7 @@ static uint32_t crc_byte(uint32_t crc, uint8_t value) {
 }
 
 void dualsense_report_seal(uint8_t *report, size_t length) {
+    if (!report || length < 4) return;
     uint32_t crc = crc_byte(0xffffffffu, 0xa2);
     size_t body = length - 4;
     for (size_t i = 0; i < body; i++) crc = crc_byte(crc, report[i]);

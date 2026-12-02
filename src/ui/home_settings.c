@@ -13,6 +13,7 @@
 #include "../chiaki/session.h"
 #include "../config/config.h"
 #include "../input/input.h"
+#include "../input/dualsense.h"
 #include "../log.h"
 #include "art.h"
 #include "controls.h"
@@ -277,7 +278,7 @@ static void build_stream(void) {
 
 static void build_pad(void) {
     input_settings_t *in = &config_get()->input;
-    row_toggle(add_row(SET_PAD, "Rumble", "Vibrate with in-game feedback"), &in->rumble);
+    row_toggle(add_row(SET_PAD, "Rumble / haptics", "Vibrate with in-game feedback"), &in->rumble);
     row_toggle(add_row(SET_PAD, "Touchpad", "Send touches to the console"), &in->touchpad);
     lv_obj_t *c = summary(SET_PAD, "CONTROLLER");
     g.pad_art_box = ctl_obj(c);
@@ -552,7 +553,7 @@ static void refresh_pad(void) {
     }
     /* what this pad can do on this TV (a DualSense on webOS 6: neither rumble nor touches reach the app) */
     bool on = st == PAD_ONLINE;
-    lv_label_set_text(g.rows[SET_PAD][0].caption, on && !input_pad_rumbles()
+    lv_label_set_text(g.rows[SET_PAD][0].caption, on && !input_pad_rumbles() && !dualsense_ready()
                                                       ? "This controller cannot rumble on this TV"
                                                       : "Vibrate with in-game feedback");
     lv_label_set_text(g.rows[SET_PAD][1].caption, on && !input_pad_touches()
