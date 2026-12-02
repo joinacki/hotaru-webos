@@ -1,5 +1,6 @@
 /* config/config.c - in-memory settings + the key=value file behind them (see config.h). */
 #include "config.h"
+#include "../identity.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -14,8 +15,8 @@
 #include "../log.h"
 
 #define FILE_VERSION 1
-#define FILE_NAME    "hotaru.conf"
-#define FALLBACK_DIR "/tmp/hotaru"      /* writable everywhere, cleared on boot */
+#define FILE_NAME    HOTARU_CONFIG_FILE
+#define FALLBACK_DIR HOTARU_FALLBACK_DIR      /* writable everywhere, cleared on boot */
 #define DUID_PREFIX  "0000000700410080" /* chiaki-ng lib/include/chiaki/remote/holepunch.h */
 #define LINE_MAX_LEN 1024               /* longest valid line: an escaped 255-char token + key */
 
@@ -64,9 +65,9 @@ static void resolve_path(void) {
     const char *env = getenv("HOTARU_CONFIG_DIR"), *home = getenv("HOME");
     if (env && *env) snprintf(g_dir, sizeof(g_dir), "%s", env);
 #ifdef __linux__
-    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/conf", home); /* the TV: HOME = app dir */
+    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_CONFIG_SUBDIR, home); /* the TV: HOME = app dir */
 #else
-    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/.hotaru", home);
+    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_DESKTOP_SUBDIR, home);
 #endif
     if (!g_dir[0] || !mkdir_p(g_dir)) {
         if (g_dir[0]) log_event(LOG_WARN, "CONFIG", "%s is not writable, settings last until reboot", g_dir);

@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <lvgl.h>
+#include "../identity.h"
 
 /* layout (1920x1080): TV title-safe margins, the tile row, the area below it */
 #define HOME_SAFE_X   96
@@ -15,7 +16,7 @@
 #define HOME_PROW_GAP 10
 
 /* where the source of what runs is (AGPL-3.0 section 6), and its releases */
-#define HOME_SOURCE_URL "github.com/renjfk/hotaru-webos"
+#define HOME_SOURCE_URL "github.com/" HOTARU_SOURCE_REPO
 
 enum { SET_STREAM, SET_PAD, SET_ACCOUNT, SET_LOG, SET_ABOUT, SET__N };
 

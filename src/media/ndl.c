@@ -190,7 +190,11 @@ bool ndl_open(const stream_settings_t *stream) {
     const ndl_common_t *c = &g_api.common;
     if (!g.initialized) {
         const char *appid = getenv("APPID");
-        if (!appid || !*appid) appid = "com.renjfk.hotaru";
+        if (!appid || !*appid) appid = HOTARU_APP_ID;
+        if (strcmp(appid, HOTARU_APP_ID) != 0) {
+            log_event(LOG_ERR, "NDL", "Unexpected application identity");
+            return false;
+        }
         int r = c->init(appid, NULL);
         if (r != 0) {
             log_event(LOG_ERR, "NDL", "DirectMediaInit failed: %s", c->error());
