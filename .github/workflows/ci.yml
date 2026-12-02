@@ -8,10 +8,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     name: Lint
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +24,7 @@ jobs:
         uses: jdx/mise-action@v5
 
       - name: Install SDL2
-        run: brew install sdl2 pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config
 
       - name: Fetch LVGL
         run: git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
@@ -39,13 +43,13 @@ jobs:
 
   host:
     name: Host tests and simulator
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Install SDL2
-        run: brew install sdl2 pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config
 
       - name: Fetch LVGL
         run: git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
@@ -56,18 +60,54 @@ jobs:
       - name: Build the simulator
         run: |
           cmake -S sim -B out/sim -DCMAKE_BUILD_TYPE=Release -Wno-dev
-          cmake --build out/sim -j"$(sysctl -n hw.ncpu)"
+          cmake --build out/sim -j"$(nproc)"
 
   tv:
-    name: TV build
-    runs-on: macos-latest
+    name: TV build and package acceptance
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
 
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify unchanged v0.3.0 runtime sources
+        if: github.base_ref == 'baseline/v0.3.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=49b976cad3d56ebfe568ff32046381ae7ea93217
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --exit-code "$base" HEAD -- src appinfo.json CMakeLists.txt cmake chiaki-ng assets LICENSE LICENSES THIRD_PARTY_NOTICES.md scripts/chiaki-lib-build-webos.sh
+          test "$(git -C chiaki-ng rev-parse HEAD)" = 43728af2e639fecb8a7af1cd68c29820a40de973
+          test "$(uname -s)-$(uname -m)" = Linux-aarch64
+          echo BASELINE_SOURCE_IDENTITY=PASS
 
       - name: Build the .ipk
         uses: ./.github/actions/build-ipk
         with:
-          version: 0.0.${{ github.run_number }}
+          version: ${{ github.base_ref == 'baseline/v0.3.0' && '0.3.0' || format('0.0.{0}', github.run_number) }}
+
+      - name: Require actual Remote Play and hardware media
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s out/chiaki-lib-staging/lib/libchiaki.a
+          test -s out/chiaki-lib-staging/link.txt
+          test -s out/build/hotaru
+          grep -F -- '-DHOTARU_HAVE_LIBCHIAKI=1' out/build/CMakeFiles/hotaru.dir/flags.make
+          grep -F -- '-DHOTARU_HAVE_NDL=1' out/build/CMakeFiles/hotaru.dir/flags.make
+          echo SOURCE_BUILD=PASS
+
+      - name: Validate stable baseline package
+        if: github.base_ref == 'baseline/v0.3.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/baseline/validate_ipk.py dist/com.renjfk.hotaru_0.3.0_arm.ipk
+          sha256sum dist/com.renjfk.hotaru_0.3.0_arm.ipk
+          echo DEVICE_INSTALL=NOT_RUN
+          echo HARDWARE_ACCEPTANCE=NOT_RUN

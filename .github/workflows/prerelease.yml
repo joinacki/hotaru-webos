@@ -68,7 +68,7 @@ jobs:
 
   prerelease:
     name: Build and Prerelease
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04-arm
     needs: resolve
 
     steps:

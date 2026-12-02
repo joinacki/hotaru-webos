@@ -1,7 +1,7 @@
 name: Build the webOS package
 description: >-
   Install the webOS SDK, cross-build libchiaki and the app, and package the .ipk with its
-  checksum. Runs on a macOS arm64 runner (the toolchain build scripts/webos-sdk.sh installs).
+  checksum. Runs on a Linux ARM64 runner (macOS ARM64 remains supported locally).
   Expects a checkout with the chiaki-ng submodule.
 
 inputs:
@@ -20,6 +20,13 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Install Linux build prerequisites
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential cmake pkg-config python3-venv perl rsync curl bzip2 unzip jq libdigest-sha-perl
+
     - name: Cache the webOS SDK
       uses: actions/cache@v4
       with:
@@ -43,13 +50,13 @@ runs:
       uses: actions/cache@v4
       with:
         path: out/chiaki-lib-staging
-        key: libchiaki-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh') }}
+        key: libchiaki-${{ runner.os }}-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh', 'scripts/webos-sdk.sh') }}
 
     - name: Build libchiaki and its static dependencies
       if: steps.libchiaki.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        command -v pkg-config >/dev/null || brew install pkg-config
+        command -v pkg-config >/dev/null
         scripts/chiaki-lib-build-webos.sh
 
     - name: Set the version

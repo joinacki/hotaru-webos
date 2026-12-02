@@ -115,7 +115,7 @@ troubleshooting.
 
 ### Building from Source
 
-On macOS with Apple silicon (the webOS toolchain build used here is for it):
+On Linux ARM64 (the CI build host), or macOS with Apple silicon using the optional local SDK support. On Ubuntu ARM64 install `build-essential cmake pkg-config python3-venv perl rsync curl bzip2 unzip jq libdigest-sha-perl` first:
 
 ```bash
 git clone --recursive https://github.com/renjfk/hotaru-webos.git && cd hotaru-webos
