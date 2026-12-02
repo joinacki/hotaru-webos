@@ -13,6 +13,7 @@
 
 #include "../identity.h"
 #include "../input/trigger_report.h"
+#include "../input/haptics.h"
 #include "../log.h"
 
 typedef struct LSHandle LSHandle;
@@ -131,14 +132,16 @@ static bool on_reply(LSHandle *handle, LSMessage *message, void *ctx) {
     return true;
 }
 
-bool ls2_send_trigger_report(const char *address, const uint8_t report[78]) {
+static bool send_report(const char *address, const uint8_t *report, size_t length) {
     if (g.blocked || !g.handle || !g.context || g.result == LS2_PENDING || !trigger_address_valid(address))
         return false;
-    char payload[384];
+    if ((length != TRIGGER_REPORT_LEN || report[0] != 0x31) &&
+        (length != HAPTIC_REPORT_LEN || report[0] != 0x32)) return false;
+    char payload[4 * HAPTIC_REPORT_LEN + 64];
     int n = snprintf(payload, sizeof(payload), "{\"address\":\"%s\",\"reportData\":[", address);
     if (n < 0 || (size_t)n >= sizeof(payload)) return false;
     size_t used = (size_t)n;
-    for (unsigned i = 0; i < 78; i++) {
+    for (size_t i = 0; i < length; i++) {
         n = snprintf(payload + used, sizeof(payload) - used, "%s%u", i ? "," : "", (unsigned)report[i]);
         if (n < 0 || (size_t)n >= sizeof(payload) - used) return false;
         used += (size_t)n;
@@ -154,6 +157,14 @@ bool ls2_send_trigger_report(const char *address, const uint8_t report[78]) {
     g.result = ok ? LS2_PENDING : LS2_FAILED;
     g.deadline = SDL_GetTicks() + 250;
     return ok;
+}
+
+bool ls2_send_trigger_report(const char *address, const uint8_t report[78]) {
+    return send_report(address, report, TRIGGER_REPORT_LEN);
+}
+
+bool ls2_send_haptic_report(const char *address, const uint8_t report[142]) {
+    return send_report(address, report, HAPTIC_REPORT_LEN);
 }
 
 ls2_result_t ls2_poll(void) {
@@ -176,6 +187,11 @@ ls2_result_t ls2_poll(void) {
 #else
 bool ls2_open(void) { return false; }
 bool ls2_send_trigger_report(const char *address, const uint8_t report[78]) {
+    (void)address;
+    (void)report;
+    return false;
+}
+bool ls2_send_haptic_report(const char *address, const uint8_t report[142]) {
     (void)address;
     (void)report;
     return false;

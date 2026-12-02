@@ -42,6 +42,14 @@ static uint32_t crc_byte(uint32_t crc, uint8_t value) {
     return crc;
 }
 
+void dualsense_report_seal(uint8_t *report, size_t length) {
+    uint32_t crc = crc_byte(0xffffffffu, 0xa2);
+    size_t body = length - 4;
+    for (size_t i = 0; i < body; i++) crc = crc_byte(crc, report[i]);
+    crc ^= 0xffffffffu;
+    for (unsigned i = 0; i < 4; i++) report[body + i] = (uint8_t)(crc >> (8u * i));
+}
+
 void trigger_report(uint8_t out[TRIGGER_REPORT_LEN], uint8_t seq, const trigger_effects_t *effects) {
     memset(out, 0, TRIGGER_REPORT_LEN);
     out[0] = 0x31;
@@ -54,8 +62,5 @@ void trigger_report(uint8_t out[TRIGGER_REPORT_LEN], uint8_t seq, const trigger_
         trigger_effect_normalize(out + 13);
         trigger_effect_normalize(out + 24);
     }
-    uint32_t crc = crc_byte(0xffffffffu, 0xa2);
-    for (unsigned i = 0; i < 74; i++) crc = crc_byte(crc, out[i]);
-    crc ^= 0xffffffffu;
-    for (unsigned i = 0; i < 4; i++) out[74 + i] = (uint8_t)(crc >> (8u * i));
+    dualsense_report_seal(out, TRIGGER_REPORT_LEN);
 }

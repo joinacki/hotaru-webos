@@ -3,6 +3,7 @@
 #define HOTARU_TRIGGER_REPORT_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define TRIGGER_EFFECT_LEN 11
@@ -12,6 +13,7 @@ typedef struct { uint8_t left[TRIGGER_EFFECT_LEN], right[TRIGGER_EFFECT_LEN]; } 
 
 bool trigger_address_valid(const char *address);
 void trigger_effect_normalize(uint8_t effect[TRIGGER_EFFECT_LEN]);
+void dualsense_report_seal(uint8_t *report, size_t length);
 void trigger_report(uint8_t out[TRIGGER_REPORT_LEN], uint8_t seq, const trigger_effects_t *effects);
 
 #endif

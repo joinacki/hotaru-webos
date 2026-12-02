@@ -12,6 +12,9 @@ void dualsense_end_session(void); /* bounded flush when leaving a session */
 void dualsense_shutdown(void);
 bool dualsense_ready(void);
 unsigned dualsense_epoch(void);
+/* Main-thread user/session gate and libchiaki callback (bounded, thread-safe). */
+void dualsense_haptics_enable(bool on);
+void dualsense_haptics_frame(const uint8_t *pcm, size_t size);
 void dualsense_effects(const trigger_effects_t *effects, unsigned epoch);
 
 #endif
