@@ -15,6 +15,10 @@ SDL_SHIM = r'''#ifndef TEST_SDL_H
 typedef uint32_t Uint32;
 typedef int32_t Sint32;
 typedef struct { int value; } SDL_atomic_t;
+typedef int SDL_SpinLock;
+int SDL_AtomicTryLock(SDL_SpinLock *lock);
+void SDL_AtomicLock(SDL_SpinLock *lock);
+void SDL_AtomicUnlock(SDL_SpinLock *lock);
 int SDL_AtomicGet(SDL_atomic_t *a);
 int SDL_AtomicAdd(SDL_atomic_t *a, int value);
 Uint32 SDL_GetTicks(void);
@@ -28,6 +32,7 @@ void SDL_UnloadObject(void *handle);
 DRIVER = r'''
 #include "SDL.h"
 #include "input/dualsense.h"
+#include "input/haptics.h"
 #include "platform/ls2.h"
 #include "log.h"
 #include <assert.h>
@@ -37,15 +42,19 @@ DRIVER = r'''
 #include <string.h>
 
 static Uint32 now;
-static unsigned sends, resets, cancels, opens, anonymous_opens;
+static unsigned sends, resets, cancels, opens, anonymous_opens, coil_sends, silent_coils;
+static bool deny_coils;
 static unsigned long token, delivered_token;
 static bool pending, deny, no_reply, wrong_token, missing_library, named_refused;
 static char sent_address[18];
-static uint8_t last_report[78];
+static uint8_t last_report[142];
 static bool (*callback)(void *, void *, void *);
 static void *callback_ctx;
 static int handle, context, message;
 
+int SDL_AtomicTryLock(SDL_SpinLock *lock) { if (*lock) return 0; *lock = 1; return 1; }
+void SDL_AtomicLock(SDL_SpinLock *lock) { assert(SDL_AtomicTryLock(lock)); }
+void SDL_AtomicUnlock(SDL_SpinLock *lock) { assert(*lock); *lock = 0; }
 int SDL_AtomicGet(SDL_atomic_t *a) { return a->value; }
 int SDL_AtomicAdd(SDL_atomic_t *a, int value) { int old = a->value; a->value += value; return old; }
 Uint32 SDL_GetTicks(void) { return now; }
@@ -78,7 +87,7 @@ static void *context_new(void) { return &context; }
 static void context_unref(void *c) { assert(c == &context); }
 static const char *payload(void *m) {
     assert(m == &message);
-    return deny ? "{\"returnValue\":false}" : "{\"returnValue\":true}";
+    return (deny || (deny_coils && last_report[0] == 0x32)) ? "{\"returnValue\":false}" : "{\"returnValue\":true}";
 }
 static unsigned long response_token(void *m) { assert(m == &message); return delivered_token; }
 static bool call(void *h, const char *uri, const char *body, bool (*cb)(void *, void *, void *),
@@ -91,11 +100,12 @@ static bool call(void *h, const char *uri, const char *body, bool (*cb)(void *, 
     assert(json_object_object_get_ex(obj, "address", &address));
     assert(json_object_object_get_ex(obj, "reportData", &array));
     assert(!json_object_object_get_ex(obj, "reportId", &other));
-    assert(json_object_array_length(array) == 78);
+    size_t length = json_object_array_length(array);
+    assert(length == 78 || length == 142);
     const char *addr = json_object_get_string(address);
     assert(trigger_address_valid(addr));
     memcpy(sent_address, addr, sizeof(sent_address));
-    for (unsigned i = 0; i < 78; i++) {
+    for (size_t i = 0; i < length; i++) {
         struct json_object *v = json_object_array_get_idx(array, i);
         assert(json_object_is_type(v, json_type_int));
         int n = json_object_get_int(v);
@@ -103,10 +113,20 @@ static bool call(void *h, const char *uri, const char *body, bool (*cb)(void *, 
         last_report[i] = (uint8_t)n;
     }
     json_object_put(obj);
-    assert(last_report[0] == 0x31 && last_report[2] == 0x10 && last_report[3] == 0x0c);
-    assert(last_report[4] == 0 && last_report[5] == 0 && last_report[6] == 0);
-    if (!last_report[13] && !last_report[24]) resets++;
-    sends++;
+    if (length == 78) {
+        assert(last_report[0] == 0x31 && last_report[2] == 0x10 && last_report[3] == 0x0c);
+        assert(last_report[4] == 0 && last_report[5] == 0 && last_report[6] == 0);
+        if (!last_report[13] && !last_report[24]) resets++;
+        sends++;
+    } else {
+        assert(last_report[0] == 0x32 && last_report[2] == 0x91 && last_report[3] == 7);
+        assert(last_report[4] == 0xfe && last_report[9] == 0xff && last_report[11] == 0x92 && last_report[12] == 64);
+        bool silent = true;
+        for (unsigned i = 13; i < 77; i++) if (last_report[i]) silent = false;
+        for (unsigned i = 77; i < 138; i++) assert(!last_report[i]);
+        coil_sends++;
+        if (silent) silent_coils++;
+    }
     callback = cb;
     callback_ctx = ctx;
     *out_token = ++token;
@@ -272,6 +292,96 @@ int main(void) {
     wrong_token = false;
     puts("TRIGGER_STALE_REPLY=PASS");
     puts("TRIGGER_MOCK_TRANSPORT=PASS");
+
+    uint8_t pcm[120];
+    for (unsigned i = 0; i < sizeof(pcm); i += 4) {
+        pcm[i] = 0xff; pcm[i+1] = 0x7f; /* left +32767 -> +127 */
+        pcm[i+2] = 0; pcm[i+3] = 0x80; /* right -32768 -> -128 */
+    }
+    haptic_queue_t q = {0};
+    haptic_sample_t samples[32];
+    assert(!haptic_push(&q, NULL, 120, now));
+    assert(!haptic_push(&q, pcm, 119, now));
+    assert(!haptic_push(&q, pcm, 484, now));
+    assert(haptic_push(&q, pcm, 120, now));
+    assert(haptic_take(&q, samples, now, false) == 0);
+    assert(haptic_push(&q, pcm, 120, now));
+    assert(haptic_take(&q, samples, now, false) == 32);
+    for (unsigned i = 0; i < 32; i++) assert(samples[i].left == 127 && samples[i].right == -128);
+    uint8_t coil[142];
+    haptic_report(coil, 15, 255, samples);
+    assert(coil[1] == 0xf0 && coil[10] == 255);
+    assert(coil[13] == 127 && coil[14] == 128);
+    printf("COIL_HEX=");
+    for (unsigned i = 0; i < sizeof(coil); i++) printf("%02x", coil[i]);
+    puts("");
+    haptic_report(coil, 16, 0, NULL);
+    assert(coil[1] == 0 && coil[10] == 0);
+    for (unsigned i = 13; i < 138; i++) assert(coil[i] == 0);
+    printf("COIL_HEX=");
+    for (unsigned i = 0; i < sizeof(coil); i++) printf("%02x", coil[i]);
+    puts("");
+    for (unsigned i = 0; i < 10; i++) assert(haptic_push(&q, pcm, 120, now));
+    assert(q.count == HAPTIC_CAPACITY && q.dropped > 0);
+    assert(haptic_take(&q, samples, now, true) == 32 && q.count <= 64);
+    assert(haptic_take(&q, samples, now + 65, true) == 0);
+    puts("HAPTICS_PCM_STEREO_AND_BOUNDED_QUEUE=PASS");
+
+    dualsense_attach("aa:bb:cc:dd:ee:ff");
+    ticks(3);
+    assert(dualsense_ready());
+    dualsense_haptics_frame(pcm, sizeof(pcm)); /* disabled gate */
+    ticks(2);
+    assert(coil_sends == 0);
+    dualsense_haptics_enable(true);
+    dualsense_haptics_frame(pcm, sizeof(pcm));
+    dualsense_haptics_frame(pcm, sizeof(pcm));
+    ticks(1);
+    assert(coil_sends == 1 && last_report[0] == 0x32 && dualsense_haptics_active());
+    assert(last_report[13] == 127 && last_report[14] == 128);
+    unsigned triggers_before = sends;
+    epoch = dualsense_epoch();
+    dualsense_effects(&fx, epoch);
+    ticks(1);
+    assert(sends == triggers_before + 1 && last_report[0] == 0x31);
+    assert(last_report[13] == 0x26 && last_report[24] == 0x21);
+    ticks(6);
+    assert(silent_coils >= 3 && !dualsense_haptics_active());
+    unsigned stopped = coil_sends;
+    ticks(5);
+    assert(coil_sends == stopped);
+    puts("HAPTICS_SHARED_TRANSPORT_AND_SILENCE=PASS");
+
+    dualsense_haptics_frame(pcm, sizeof(pcm));
+    dualsense_haptics_frame(pcm, sizeof(pcm));
+    ticks(1);
+    unsigned prior_silence = silent_coils;
+    dualsense_end_session();
+    assert(silent_coils == prior_silence + 1 && dualsense_ready());
+    assert(!dualsense_haptics_active());
+    stopped = coil_sends;
+    dualsense_haptics_frame(pcm, sizeof(pcm));
+    ticks(2);
+    assert(coil_sends == stopped);
+    dualsense_haptics_enable(true);
+    dualsense_haptics_frame(pcm, sizeof(pcm));
+    dualsense_haptics_frame(pcm, sizeof(pcm));
+    ticks(1);
+    deny_coils = true;
+    ticks(3);
+    assert(dualsense_ready() && !dualsense_haptics_active());
+    stopped = coil_sends;
+    dualsense_haptics_enable(true);
+    dualsense_haptics_frame(pcm, sizeof(pcm));
+    ticks(2);
+    assert(coil_sends == stopped);
+    epoch = dualsense_epoch();
+    dualsense_effects(&fx, epoch);
+    ticks(2);
+    assert(last_report[0] == 0x31 && last_report[24] == 0x21);
+    deny_coils = false;
+    dualsense_shutdown();
+    puts("HAPTICS_FAILURE_ISOLATION_AND_STOP=PASS");
     return 0;
 }
 '''
@@ -289,7 +399,7 @@ def main():
                         "-DHOTARU_HAVE_NDL=1", "-DHOTARU_HAVE_LIBCHIAKI=1",
                         "-I", str(base), "-I", str(ROOT / "src"), str(driver),
                         str(ROOT / "src/input/trigger_report.c"), str(ROOT / "src/input/dualsense.c"),
-                        str(ROOT / "src/platform/ls2.c"), "-o", str(exe), *flags], check=True)
+                        str(ROOT / "src/platform/ls2.c"), str(ROOT / "src/input/haptics.c"), "-o", str(exe), *flags], check=True)
         result = subprocess.run([str(exe)], check=True, capture_output=True, text=True)
         lines = result.stdout.splitlines()
         for line in lines[:2]:
@@ -297,7 +407,13 @@ def main():
             assert len(report) == 78
             assert int.from_bytes(report[-4:], "little") == zlib.crc32(b"\xa2" + report[:-4])
         print("TRIGGER_CRC_GOLDEN_INDEPENDENT=PASS")
-        print("\n".join(lines[2:]))
+        coil_vectors = [bytes.fromhex(line.split("=", 1)[1]) for line in lines if line.startswith("COIL_HEX=")]
+        assert len(coil_vectors) == 2
+        for report in coil_vectors:
+            assert len(report) == 142
+            assert int.from_bytes(report[-4:], "little") == zlib.crc32(b"\xa2" + report[:-4])
+        print("HAPTICS_CRC_INDEPENDENT=PASS")
+        print("\n".join(line for line in lines[2:] if not line.startswith("COIL_HEX=")))
 
 
 if __name__ == "__main__":

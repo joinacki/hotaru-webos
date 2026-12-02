@@ -30,7 +30,7 @@ unsigned dualsense_epoch(void) { return (unsigned)SDL_AtomicGet(&g_epoch); }
 bool dualsense_ready(void) { return g_online && g_ready && !g_failed; }
 
 void dualsense_haptics_enable(bool on) {
-    on = on && dualsense_ready() && !g_haptic_failed;
+    on = on && dualsense_ready() && !g_haptic_failed && !g_haptic_stop;
     if (on == g_haptic_on) return;
     SDL_AtomicLock(&g_haptic_lock);
     g_haptic_on = on;

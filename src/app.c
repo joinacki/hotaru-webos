@@ -1159,6 +1159,10 @@ void app_tick(void) {
     /* while streaming (and the menu is not up), forward the pad to the console (~120 Hz) */
     bool fwd = g_conn == CONN_STREAMING && input_streaming();
     dualsense_haptics_enable(fwd && config_get()->input.rumble);
+    static bool coils_active;
+    bool active = dualsense_haptics_active();
+    if (active && !coils_active) input_rumble(0, 0);
+    coils_active = active;
     if (!fwd && g_pad_fwd && g_conn == CONN_STREAMING) {
         session_pad_t idle = { 0 }; /* the menu opened: nothing stays held on the console */
         session_set_pad(&idle);
