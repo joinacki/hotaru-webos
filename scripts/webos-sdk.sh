@@ -53,5 +53,5 @@ if [ ! -x "$SDK/bin/$ARES_NAME/ares-package" ]; then
 fi
 
 "$SDK_COMPILER" --version
-"$SDK/bin/$ARES_NAME/ares-package" --version
+"$SDK/bin/$ARES_NAME/ares-package" --help >/dev/null
 echo "webOS SDK ready in $SDK"

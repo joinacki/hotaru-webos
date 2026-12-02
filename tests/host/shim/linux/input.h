@@ -34,7 +34,7 @@ struct input_id { uint16_t bustype, vendor, product, version; };
 #define BTN_Z              0x135
 #define BTN_THUMBR         0x13e
 #define EVIOCGBIT(ev, len) (0x1000 + (ev))
-#define EVIOCGNAME(len)    0x2000
+#define EVIOCGNAME(len)    (0x2000 + (len))
 #define EVIOCGRAB          0x3000
 #define EVIOCGABS(abs)     (0x4000 + (abs))
 #define ABS_Z              0x02
@@ -122,8 +122,12 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
         ((unsigned char *)arg)[FF_RUMBLE / 8] |= 1 << (FF_RUMBLE % 8);
         return 0;
     }
-    if (req == 0x2000) {
-        strcpy(arg, name);
+    if (req > 0x2000 && req < 0x3000) {
+        size_t len = req - 0x2000;
+        size_t n = strlen(name);
+        if (n >= len) n = len - 1;
+        memcpy(arg, name, n);
+        ((char *)arg)[n] = '\0';
         return 0;
     }
     if (req == 0x3000) return 0;
