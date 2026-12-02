@@ -45,6 +45,7 @@ static struct {
     token_t token;
     Uint32 deadline;
     ls2_result_t result;
+    bool blocked;
 } g;
 
 #define LOAD(object, member, name)                                                                                     \
@@ -62,6 +63,7 @@ void ls2_close(void) {
             g.error_free(&err);
             /* Keep the handle and libraries alive rather than risk a late callback into unloaded code. */
             g.result = LS2_FAILED;
+            g.blocked = true;
             log_msg("triggers: LS2 unregister failed");
             return;
         }
@@ -74,7 +76,8 @@ void ls2_close(void) {
 }
 
 bool ls2_open(void) {
-    if (g.handle) return g.context && g.result != LS2_FAILED;
+    if (g.blocked) return false;
+    if (g.handle) return g.context != NULL;
     g.lib = SDL_LoadObject("libluna-service2.so.3");
     g.glib = SDL_LoadObject("libglib-2.0.so.0");
     if (!g.lib || !g.glib) goto fail;
@@ -129,7 +132,7 @@ static bool on_reply(LSHandle *handle, LSMessage *message, void *ctx) {
 }
 
 bool ls2_send_trigger_report(const char *address, const uint8_t report[78]) {
-    if (!g.handle || !g.context || g.result == LS2_PENDING || !trigger_address_valid(address)) return false;
+    if (g.blocked || !g.handle || !g.context || g.result == LS2_PENDING || !trigger_address_valid(address)) return false;
     char payload[384];
     int n = snprintf(payload, sizeof(payload), "{\"address\":\"%s\",\"reportData\":[", address);
     if (n < 0 || (size_t)n >= sizeof(payload)) return false;
@@ -153,8 +156,9 @@ bool ls2_send_trigger_report(const char *address, const uint8_t report[78]) {
 }
 
 ls2_result_t ls2_poll(void) {
-    if (g.context)
+    if (g.context) {
         for (unsigned i = 0; i < 8 && g.iterate(g.context, 0); i++) {}
+    }
     if (g.result == LS2_PENDING && (Sint32)(SDL_GetTicks() - g.deadline) >= 0) {
         ls2_error_storage_t err;
         g.error_init(&err);

@@ -513,7 +513,7 @@ static bool session_begin(const stream_settings_t *stream) {
     return true;
 }
 
-static bool session_start_lan(const config_host_t *host, const stream_settings_t *stream) {
+static bool session_start_lan(const config_host_t *host, const stream_settings_t *stream, bool enable_dualsense) {
     memset(&g_session, 0, sizeof(g_session));
 
     ChiakiConnectInfo info = { 0 };
@@ -525,7 +525,7 @@ static bool session_start_lan(const config_host_t *host, const stream_settings_t
     if (account >= 0) memcpy(info.psn_account_id, config_psn_at(account)->account_id, CHIAKI_PSN_ACCOUNT_ID_SIZE);
     info.video_profile_auto_downgrade = true;
     info.enable_idr_on_fec_failure = true;
-    info.enable_dualsense = host->is_ps5 && dualsense_ready();
+    info.enable_dualsense = enable_dualsense;
     log_msg("session: DualSense negotiation %s (LAN)", info.enable_dualsense ? "enabled" : "disabled");
     fill_video_profile(&info, host, stream);
     /* Wi-Fi only: let congestion control trim the bitrate rather than never seeing loss (chiaki-ng default) */
@@ -682,7 +682,7 @@ done:
     return 0;
 }
 
-static bool session_start_psn(const config_host_t *host, const stream_settings_t *stream) {
+static bool session_start_psn(const config_host_t *host, const stream_settings_t *stream, bool enable_dualsense) {
     int ai = config_psn_find(host->psn_account_id);
     if (ai < 0) {
         log_event(LOG_ERR, "NET", "This console is paired with a PSN account that is not signed in");
@@ -699,7 +699,7 @@ static bool session_start_psn(const config_host_t *host, const stream_settings_t
     memset(job, 0, sizeof(*job));
     job->host = *host;
     job->stream = *stream;
-    job->enable_dualsense = host->is_ps5 && dualsense_ready();
+    job->enable_dualsense = enable_dualsense;
     memcpy(job->psn_id, psn->account_id, sizeof(job->psn_id));
     snprintf(job->token, sizeof(job->token), "%s", psn->access_token);
     snprintf(job->nickname, sizeof(job->nickname), "%s", host->nickname);
@@ -720,11 +720,13 @@ static bool session_start_psn(const config_host_t *host, const stream_settings_t
 bool session_start(const config_host_t *host, const stream_settings_t *stream) {
     lib_init();
     if (g_session_active || g_psn_connect_active || !host || !stream) return false;
+    bool enable_dualsense = host->is_ps5 && dualsense_ready();
     if (g_lock) SDL_LockMutex(g_lock);
     g_trigger_pending = false;
-    g_trigger_accept = host->is_ps5 && dualsense_ready();
+    g_trigger_accept = enable_dualsense;
     if (g_lock) SDL_UnlockMutex(g_lock);
-    bool started = host->via_psn && !host->addr[0] ? session_start_psn(host, stream) : session_start_lan(host, stream);
+    bool started = host->via_psn && !host->addr[0] ? session_start_psn(host, stream, enable_dualsense)
+                                                  : session_start_lan(host, stream, enable_dualsense);
     if (!started) {
         if (g_lock) SDL_LockMutex(g_lock);
         g_trigger_accept = g_trigger_pending = false;

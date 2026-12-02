@@ -8,6 +8,7 @@ void dualsense_attach(const char *address);
 void dualsense_detach(void);
 void dualsense_tick(void);
 void dualsense_reset(void);
+void dualsense_end_session(void); /* bounded flush when leaving a session */
 void dualsense_shutdown(void);
 bool dualsense_ready(void);
 unsigned dualsense_epoch(void);

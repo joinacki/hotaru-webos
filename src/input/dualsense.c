@@ -12,6 +12,7 @@ static SDL_atomic_t g_epoch;
 static char g_address[18], g_next[18];
 static bool g_online, g_ready, g_failed, g_reset, g_dirty, g_pending, g_sent_reset;
 static uint8_t g_seq;
+static Uint32 g_next_send;
 static trigger_effects_t g_effects;
 
 unsigned dualsense_epoch(void) { return (unsigned)SDL_AtomicGet(&g_epoch); }
@@ -28,6 +29,15 @@ void dualsense_reset(void) {
     invalidate();
     if (g_address[0] && !g_failed) g_reset = true;
     dualsense_tick();
+}
+
+void dualsense_end_session(void) {
+    dualsense_reset();
+    Uint32 deadline = SDL_GetTicks() + 550;
+    while ((g_pending || g_reset) && (Sint32)(SDL_GetTicks() - deadline) < 0) {
+        dualsense_tick();
+        if (g_pending || g_reset) SDL_Delay(2);
+    }
 }
 
 void dualsense_detach(void) {
@@ -68,6 +78,7 @@ void dualsense_tick(void) {
             if (!g_sent_reset) g_reset = true;
             failed();
         } else if (g_sent_reset && !g_reset && g_online && !g_failed) {
+            SDL_AtomicAdd(&g_epoch, 1); /* drop effects received before reset acknowledgement */
             g_ready = true;
             log_event(LOG_OK, "INPUT", "DualSense Bluetooth trigger transport ready");
         }
@@ -92,6 +103,7 @@ void dualsense_tick(void) {
         g_online = true;
         g_failed = false;
         g_seq = 0;
+        g_next_send = SDL_GetTicks();
         invalidate();
         if (!ls2_open()) {
             failed();
@@ -100,11 +112,12 @@ void dualsense_tick(void) {
         g_reset = true; /* never activate a newly attached pad before an acknowledged reset */
         return;
     }
-    if (g_dirty && dualsense_ready()) {
+    if (g_dirty && dualsense_ready() && (Sint32)(SDL_GetTicks() - g_next_send) >= 0) {
         uint8_t report[TRIGGER_REPORT_LEN];
         trigger_report(report, g_seq++, &g_effects);
         g_dirty = false;
         g_sent_reset = false;
+        g_next_send = SDL_GetTicks() + 20;
         g_pending = ls2_send_trigger_report(g_address, report);
         if (!g_pending) {
             g_reset = true;

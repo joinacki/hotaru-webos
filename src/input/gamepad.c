@@ -523,9 +523,11 @@ bool gamepad_try_acquire(void) {
         struct input_id trigger_id = { 0 };
         char address[19] = { 0 };
         if (ioctl(fd, EVIOCGID, &trigger_id) >= 0 && trigger_id.bustype == 0x0005 && trigger_id.vendor == 0x054c &&
-            trigger_id.product == 0x0ce6 && ioctl(fd, EVIOCGUNIQ(sizeof(address) - 1), address) > 0 &&
-            trigger_address_valid(address)) {
-            dualsense_attach(address);
+            trigger_id.product == 0x0ce6) {
+            if (ioctl(fd, EVIOCGUNIQ(sizeof(address) - 1), address) > 0 && trigger_address_valid(address)) {
+                log_msg("triggers: selected Bluetooth DualSense identity verified");
+                dualsense_attach(address);
+            } else log_msg("triggers: selected Bluetooth DualSense has no usable evdev address");
         }
 #endif
         int pct;
