@@ -76,7 +76,16 @@ def validate(path):
     require(len(manifests) == 1, "missing or duplicate app manifest")
     prefix = manifests[0].removesuffix("appinfo.json")
     manifest = json.loads(data[manifests[0]])
-    require(all(k.startswith(prefix) for k in data), "payload outside experimental app")
+    # ares-package v0.7.0 creates one mandatory packageinfo.json outside the app.
+    # Allow exactly this file, verify ownership, and reject service registration.
+    package_info_path = "usr/palm/packages/" + app_id + "/packageinfo.json"
+    require(package_info_path in data, "missing package metadata")
+    require(all(k.startswith(prefix) or k == package_info_path for k in data),
+            "payload outside experimental app")
+    package_info = json.loads(data[package_info_path])
+    require(package_info.get("id") == app_id and package_info.get("app") == app_id
+            and package_info.get("version") == version
+            and package_info.get("services", []) == [], "package metadata mismatch")
     require(manifest.get("id") == app_id and manifest.get("version") == version
             and manifest.get("main") == "hotaru-enhanced"
             and manifest.get("title") == "Hotaru Enhanced", "manifest mismatch")

@@ -40,7 +40,7 @@ def tar_bytes(files):
     return stream.getvalue()
 
 
-def package(app_id=APP_ID, extra=False, original_binary=False, mismatch=False):
+def package(app_id=APP_ID, extra=False, original_binary=False, mismatch=False, foreign_metadata=False, service=False):
     prefix = "usr/palm/applications/" + app_id + "/"
     elf = bytearray(52)
     elf[:6] = b"\x7fELF\x01\x01"
@@ -55,6 +55,9 @@ def package(app_id=APP_ID, extra=False, original_binary=False, mismatch=False):
         prefix + "appinfo.json": json.dumps({"id": app_id, "version": "0.3.2" if mismatch else "0.3.1",
                                              "main": "hotaru-enhanced", "title": "Hotaru Enhanced"}).encode(),
         prefix + "hotaru-enhanced": bytes(elf),
+        "usr/palm/packages/" + app_id + "/packageinfo.json": json.dumps({
+            "id": app_id, "app": "com.renjfk.hotaru" if foreign_metadata else app_id,
+            "version": "0.3.1", "services": ["com.example.service"] if service else []}).encode(),
     }
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/chiaki-ng.txt", "licenses/openssl.txt",
                  "licenses/curl.txt", "licenses/lvgl.txt"):
@@ -97,7 +100,9 @@ def main():
                     ("original", package(app_id="com.renjfk.hotaru"), False),
                     ("foreign_payload", package(extra=True), False),
                     ("original_binary", package(original_binary=True), False),
-                    ("version_mismatch", package(mismatch=True), False)]
+                    ("version_mismatch", package(mismatch=True), False),
+                    ("foreign_metadata", package(foreign_metadata=True), False),
+                    ("service_registration", package(service=True), False)]
         for label, blob, accepted in fixtures:
             ipk = base / (label + ".ipk")
             ipk.write_bytes(blob)
