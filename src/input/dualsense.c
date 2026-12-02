@@ -1,0 +1,124 @@
+/* Trigger effects are latest-state, never an unbounded queue. Only the main
+ * thread calls transport functions; a pad epoch fences old session events. */
+#include "dualsense.h"
+
+#include <SDL.h>
+#include <string.h>
+
+#include "../log.h"
+#include "../platform/ls2.h"
+
+static SDL_atomic_t g_epoch;
+static char g_address[18], g_next[18];
+static bool g_online, g_ready, g_failed, g_reset, g_dirty, g_pending, g_sent_reset;
+static uint8_t g_seq;
+static trigger_effects_t g_effects;
+
+unsigned dualsense_epoch(void) { return (unsigned)SDL_AtomicGet(&g_epoch); }
+bool dualsense_ready(void) { return g_online && g_ready && !g_failed; }
+
+static void invalidate(void) {
+    SDL_AtomicAdd(&g_epoch, 1);
+    g_ready = false;
+    g_dirty = false;
+    memset(&g_effects, 0, sizeof(g_effects));
+}
+
+void dualsense_reset(void) {
+    invalidate();
+    if (g_address[0] && !g_failed) g_reset = true;
+}
+
+void dualsense_detach(void) {
+    g_next[0] = '\0';
+    g_online = false;
+    dualsense_reset();
+}
+
+void dualsense_attach(const char *address) {
+    dualsense_detach();
+    if (!trigger_address_valid(address)) return;
+    memcpy(g_next, address, sizeof(g_next));
+}
+
+void dualsense_effects(const trigger_effects_t *effects, unsigned epoch) {
+    if (!effects || !dualsense_ready() || epoch != dualsense_epoch()) return;
+    trigger_effects_t normalized = *effects;
+    trigger_effect_normalize(normalized.left);
+    trigger_effect_normalize(normalized.right);
+    if (!memcmp(&normalized, &g_effects, sizeof(normalized))) return;
+    g_effects = normalized;
+    g_dirty = true;
+    log_probe("triggers: L2 mode %02x R2 mode %02x", (unsigned)normalized.left[0], (unsigned)normalized.right[0]);
+}
+
+static void failed(void) {
+    if (!g_failed) log_event(LOG_WARN, "INPUT", "DualSense trigger transport unavailable");
+    g_failed = true;
+    invalidate();
+}
+
+void dualsense_tick(void) {
+    ls2_result_t result = ls2_poll();
+    if (g_pending && result != LS2_PENDING) {
+        g_pending = false;
+        if (result != LS2_OK) {
+            /* A failed active report may have reached the pad: attempt a reset once. */
+            if (!g_sent_reset) g_reset = true;
+            failed();
+        } else if (g_sent_reset && !g_reset && g_online && !g_failed) {
+            g_ready = true;
+            log_event(LOG_OK, "INPUT", "DualSense Bluetooth trigger transport ready");
+        }
+    }
+    if (g_pending) return;
+    if (g_reset && g_address[0]) {
+        g_reset = false;
+        uint8_t report[TRIGGER_REPORT_LEN];
+        trigger_report(report, g_seq++, NULL);
+        g_sent_reset = true;
+        g_pending = ls2_send_trigger_report(g_address, report);
+        if (!g_pending) failed();
+        return;
+    }
+    if (!g_online && g_address[0]) {
+        ls2_close();
+        g_address[0] = '\0';
+    }
+    if (!g_address[0] && g_next[0]) {
+        memcpy(g_address, g_next, sizeof(g_address));
+        g_next[0] = '\0';
+        g_online = true;
+        g_failed = false;
+        g_seq = 0;
+        invalidate();
+        if (!ls2_open()) {
+            failed();
+            return;
+        }
+        g_reset = true; /* never activate a newly attached pad before an acknowledged reset */
+        return;
+    }
+    if (g_dirty && dualsense_ready()) {
+        uint8_t report[TRIGGER_REPORT_LEN];
+        trigger_report(report, g_seq++, &g_effects);
+        g_dirty = false;
+        g_sent_reset = false;
+        g_pending = ls2_send_trigger_report(g_address, report);
+        if (!g_pending) {
+            g_reset = true;
+            failed();
+        }
+    }
+}
+
+void dualsense_shutdown(void) {
+    dualsense_detach();
+    Uint32 deadline = SDL_GetTicks() + 600;
+    do {
+        dualsense_tick();
+        if (!g_pending && !g_reset && !g_address[0]) break;
+        SDL_Delay(2);
+    } while ((Sint32)(SDL_GetTicks() - deadline) < 0);
+    ls2_close();
+}
