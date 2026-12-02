@@ -3,6 +3,7 @@
 
 #include "../log.h"
 #include "input_internal.h"
+#include "dualsense.h"
 
 input_ctx_t g_in;
 
@@ -19,7 +20,10 @@ void input_init(lv_group_t *group, const input_hooks_t *hooks) {
     log_msg("indev ready");
 }
 
-void input_tick(void) { gamepad_tick(); }
+void input_tick(void) {
+    gamepad_tick();
+    dualsense_tick();
+}
 
 #define TEXT_ECHO_MS 150 /* a digit's text event follows its key event within this */
 

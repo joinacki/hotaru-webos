@@ -27,6 +27,7 @@ static void invalidate(void) {
 void dualsense_reset(void) {
     invalidate();
     if (g_address[0] && !g_failed) g_reset = true;
+    dualsense_tick();
 }
 
 void dualsense_detach(void) {

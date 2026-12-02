@@ -23,6 +23,7 @@
 #include "app.h"
 #include "config/config.h"
 #include "input/input.h"
+#include "input/dualsense.h"
 #include "log.h"
 #include "platform/display.h"
 #include "platform/tv.h"
@@ -218,6 +219,7 @@ int main(int argc, char **argv) {
         probe_frame((double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency());
         SDL_Delay(5);
     }
+    dualsense_shutdown();
     log_msg("exiting");
     display_shutdown();
     log_close();

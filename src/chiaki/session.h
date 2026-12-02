@@ -45,6 +45,7 @@
 #include <stdint.h>
 
 #include "../config/config.h"
+#include "../input/trigger_report.h"
 
 /* an OAuth authorization code (or the redirect URL around it) is long: chiaki-ng keeps no limit either */
 #define SESSION_PSN_CODE_MAX 1024
@@ -54,6 +55,7 @@ typedef enum {
     SESSION_EV_CONNECTED, /* CHIAKI_EVENT_CONNECTED: stream is up */
     SESSION_EV_LOGIN_PIN, /* CHIAKI_EVENT_LOGIN_PIN_REQUEST: ask the user, then session_set_login_pin() */
     SESSION_EV_RUMBLE,    /* CHIAKI_EVENT_RUMBLE: forward to the pad (evdev FF_RUMBLE works on this TV) */
+    SESSION_EV_TRIGGER,    /* latest complete L2/R2 state, fenced by pad epoch */
     SESSION_EV_QUIT,      /* CHIAKI_EVENT_QUIT: session over, see reason */
 } session_event_type_t;
 
@@ -61,6 +63,8 @@ typedef struct {
     session_event_type_t type;
     int progress;
     uint8_t rumble_left, rumble_right;
+    trigger_effects_t triggers;
+    unsigned pad_epoch;
     char reason[128];
     bool unreachable; /* QUIT of a local-network session that never reached the console (no answer on
                        * its session port): the console may be elsewhere, so PSN is worth a try */

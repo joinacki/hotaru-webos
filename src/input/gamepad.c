@@ -25,6 +25,7 @@
 
 #include "../log.h"
 #include "input_internal.h"
+#include "dualsense.h"
 
 #define DS4_CROSS    0x131
 #define DS4_CIRCLE   0x132
@@ -518,6 +519,15 @@ bool gamepad_try_acquire(void) {
         g_rum_l = g_rum_r = 0;
         g_pad_fd = fd;
         g_pad_seen = true;
+#ifdef EVIOCGUNIQ
+        struct input_id trigger_id = { 0 };
+        char address[19] = { 0 };
+        if (ioctl(fd, EVIOCGID, &trigger_id) >= 0 && trigger_id.bustype == 0x0005 && trigger_id.vendor == 0x054c &&
+            trigger_id.product == 0x0ce6 && ioctl(fd, EVIOCGUNIQ(sizeof(address) - 1), address) > 0 &&
+            trigger_address_valid(address)) {
+            dualsense_attach(address);
+        }
+#endif
         int pct;
         if (gamepad_battery(&pct)) log_msg("gamepad: battery %d%%", pct);
         g_pad_next_health = SDL_GetTicks() + PAD_HEALTH_MS;
@@ -531,6 +541,7 @@ bool gamepad_try_acquire(void) {
 /* drop the pad and reset transient input so nothing stays held */
 static void gamepad_lost(const char *why) {
     if (g_pad_fd < 0) return;
+    dualsense_detach();
     ioctl(g_pad_fd, EVIOCGRAB, 0);
     close(g_pad_fd);
     g_pad_fd = -1;

@@ -24,19 +24,19 @@ typedef bool (*reply_fn)(LSHandle *, LSMessage *, void *);
 typedef union {
     max_align_t align;
     unsigned char bytes[128];
-} error_t;
+} ls2_error_storage_t;
 
 static struct {
     void *lib, *glib;
     LSHandle *handle;
     GMainContext *context;
-    bool (*error_init)(error_t *);
-    void (*error_free)(error_t *);
-    bool (*reg)(const char *, LSHandle **, error_t *);
-    bool (*unreg)(LSHandle *, error_t *);
-    bool (*attach)(LSHandle *, GMainContext *, error_t *);
-    bool (*call)(LSHandle *, const char *, const char *, reply_fn, void *, token_t *, error_t *);
-    bool (*cancel)(LSHandle *, token_t, error_t *);
+    bool (*error_init)(ls2_error_storage_t *);
+    void (*error_free)(ls2_error_storage_t *);
+    bool (*reg)(const char *, LSHandle **, ls2_error_storage_t *);
+    bool (*unreg)(LSHandle *, ls2_error_storage_t *);
+    bool (*attach)(LSHandle *, GMainContext *, ls2_error_storage_t *);
+    bool (*call)(LSHandle *, const char *, const char *, reply_fn, void *, token_t *, ls2_error_storage_t *);
+    bool (*cancel)(LSHandle *, token_t, ls2_error_storage_t *);
     const char *(*payload)(LSMessage *);
     token_t (*response_token)(LSMessage *);
     GMainContext *(*context_new)(void);
@@ -56,7 +56,7 @@ static struct {
 
 void ls2_close(void) {
     if (g.handle) {
-        error_t err;
+        ls2_error_storage_t err;
         g.error_init(&err);
         if (!g.unreg(g.handle, &err)) {
             g.error_free(&err);
@@ -90,7 +90,7 @@ bool ls2_open(void) {
     LOAD(g.glib, context_new, "g_main_context_new");
     LOAD(g.glib, iterate, "g_main_context_iteration");
     LOAD(g.glib, context_unref, "g_main_context_unref");
-    error_t err;
+    ls2_error_storage_t err;
     g.error_init(&err);
     bool ok = g.reg(HOTARU_APP_ID, &g.handle, &err);
     g.error_free(&err);
@@ -141,7 +141,7 @@ bool ls2_send_trigger_report(const char *address, const uint8_t report[78]) {
     }
     if (sizeof(payload) - used < 3) return false;
     memcpy(payload + used, "]}", 3);
-    error_t err;
+    ls2_error_storage_t err;
     g.error_init(&err);
     g.token = 0;
     bool ok = g.call(g.handle, "luna://com.webos.service.bluetooth2/hid/internal/sendData", payload, on_reply, NULL,
@@ -156,7 +156,7 @@ ls2_result_t ls2_poll(void) {
     if (g.context)
         for (unsigned i = 0; i < 8 && g.iterate(g.context, 0); i++) {}
     if (g.result == LS2_PENDING && (Sint32)(SDL_GetTicks() - g.deadline) >= 0) {
-        error_t err;
+        ls2_error_storage_t err;
         g.error_init(&err);
         g.cancel(g.handle, g.token, &err);
         g.error_free(&err);
