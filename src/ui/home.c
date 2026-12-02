@@ -260,7 +260,7 @@ static void notice_wait_cb(lv_timer_t *t) {
     g.notice_wait = NULL;
     if (!app_update_version()[0]) return;
     char title[96];
-    snprintf(title, sizeof(title), "Hotaru %s is available", app_update_version());
+    snprintf(title, sizeof(title), HOTARU_APP_NAME " %s is available", app_update_version());
     notice_show(false, title, HOME_SOURCE_URL, NOTICE_MS);
 }
 

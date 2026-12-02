@@ -2162,7 +2162,7 @@ int main(int argc, char **argv) {
     bool waited = splash_active() && !home_update_note()[0] && !strcmp(app_update_version(), "99.0");
     pump(1600);
     lv_obj_t *note = find_btn(home_root(), "github.com/joinacki/hotaru-webos");
-    expect(waited && !splash_active() && !strcmp(home_update_note(), "Hotaru 99.0 is available") && note &&
+    expect(waited && !splash_active() && !strcmp(home_update_note(), "Hotaru Enhanced 99.0 is available") && note &&
                visible(note),
            "a newer release: once the splash is gone, a notice names the version and where to get it");
     lv_area_t row;

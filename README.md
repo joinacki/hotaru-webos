@@ -112,11 +112,11 @@ What is proven on the TV and what only in the tests is tracked in [docs/STATUS.m
 
 ### Quick Start
 
-1. Download `com.joinacki.hotaru.enhanced_<version>_arm.ipk` from the
-   [latest release](https://github.com/renjfk/hotaru-webos/releases/latest)
+1. Download `com.joinacki.hotaru.enhanced_<version>_arm.ipk` from the successful experimental CI run
+   described in [experimental installation and acceptance](docs/EXPERIMENTAL.md). No fork release yet.
 2. Install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or from this repository:
    `scripts/tv.sh key <passphrase>` once, then `scripts/tv.sh install <file.ipk>`
-3. Open **Hotaru** on the TV, choose **Add a console** and follow it: the console's PIN from
+3. Open **Hotaru Enhanced** on the TV, choose **Add a console** and follow it: the console's PIN from
    Settings > System > Remote Play > Link Device, or sign in to PSN with your phone
 4. Pick the console and **Start Remote Play**
 
@@ -128,7 +128,8 @@ troubleshooting.
 On Linux ARM64 (the CI build host), or macOS with Apple silicon using the optional local SDK support. On Ubuntu ARM64 install `build-essential cmake pkg-config python3-venv perl rsync curl bzip2 unzip jq libdigest-sha-perl` first:
 
 ```bash
-git clone --recursive https://github.com/renjfk/hotaru-webos.git && cd hotaru-webos
+git clone --recursive https://github.com/joinacki/hotaru-webos.git && cd hotaru-webos
+# For development, check out the reviewed candidate branch/commit before building.
 scripts/webos-sdk.sh                 # webosbrew's toolchain and ares-cli-rs into ~/webos-sdk
 scripts/chiaki-lib-build-webos.sh    # libchiaki and its static dependencies (once)
 ./build.sh                           # dist/com.joinacki.hotaru.enhanced_<version>_arm.ipk

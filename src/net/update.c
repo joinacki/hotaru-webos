@@ -179,7 +179,7 @@ bool update_poll(void) {
     if (!got) return false;
     if (update_newer(tag, HOTARU_VERSION)) {
         snprintf(g_latest, sizeof(g_latest), "%s", tag[0] == 'v' || tag[0] == 'V' ? tag + 1 : tag);
-        log_event(LOG_INFO, "UPDATE", "Hotaru %s is out (this is %s)", g_latest, HOTARU_VERSION);
+        log_event(LOG_INFO, "UPDATE", HOTARU_APP_NAME " %s is out (this is %s)", g_latest, HOTARU_VERSION);
     } else {
         g_latest[0] = '\0';
         if (tag[0]) log_msg("update: the latest release is %s, this is %s", tag, HOTARU_VERSION);

@@ -16,9 +16,9 @@
 
 #define FILE_VERSION 1
 #define FILE_NAME    HOTARU_CONFIG_FILE
-#define FALLBACK_DIR HOTARU_FALLBACK_DIR      /* writable everywhere, cleared on boot */
-#define DUID_PREFIX  "0000000700410080" /* chiaki-ng lib/include/chiaki/remote/holepunch.h */
-#define LINE_MAX_LEN 1024               /* longest valid line: an escaped 255-char token + key */
+#define FALLBACK_DIR HOTARU_FALLBACK_DIR
+#define DUID_PREFIX  "0000000700410080"
+#define LINE_MAX_LEN 1024
 
 #define DEFAULT_CONFIG                                                                                                 \
     .stream = { .codec = CODEC_H265, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 15000, .hdr = false },  \
@@ -65,7 +65,7 @@ static void resolve_path(void) {
     const char *env = getenv("HOTARU_CONFIG_DIR"), *home = getenv("HOME");
     if (env && *env) snprintf(g_dir, sizeof(g_dir), "%s", env);
 #ifdef __linux__
-    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_CONFIG_SUBDIR, home); /* the TV: HOME = app dir */
+    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_CONFIG_SUBDIR, home);
 #else
     else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_DESKTOP_SUBDIR, home);
 #endif
