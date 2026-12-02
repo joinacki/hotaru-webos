@@ -59,6 +59,7 @@ if(CMAKE_CROSSCOMPILING)
         message(WARNING "NDL DirectMedia headers not found: building without hardware media")
     endif()
 
+    set_target_properties(hotaru PROPERTIES OUTPUT_NAME hotaru-enhanced)
     install(TARGETS hotaru RUNTIME DESTINATION .)
     install(FILES appinfo.json assets/icon.png assets/largeIcon.png DESTINATION .)
     install(DIRECTORY assets/devices DESTINATION assets)   # device art, read next to the binary (ui/art.c)

@@ -2161,7 +2161,7 @@ int main(int argc, char **argv) {
     pump(600);
     bool waited = splash_active() && !home_update_note()[0] && !strcmp(app_update_version(), "99.0");
     pump(1600);
-    lv_obj_t *note = find_btn(home_root(), "github.com/renjfk/hotaru-webos");
+    lv_obj_t *note = find_btn(home_root(), "github.com/joinacki/hotaru-webos");
     expect(waited && !splash_active() && !strcmp(home_update_note(), "Hotaru 99.0 is available") && note &&
                visible(note),
            "a newer release: once the splash is gone, a notice names the version and where to get it");
@@ -2169,7 +2169,7 @@ int main(int argc, char **argv) {
     lv_obj_get_coords(home_row(HOME_CONSOLES), &row);
     expect(note && note->coords.y2 < row.y1 && note->coords.x2 < W && note->coords.y1 >= 0,
            "the notice sits in the top bar, above the tile row");
-    expect(find_btn(home_root(), "Version 99.0 is available at github.com/renjfk/hotaru-webos") != NULL,
+    expect(find_btn(home_root(), "Version 99.0 is available at github.com/joinacki/hotaru-webos") != NULL,
            "Settings > About names the new version too");
     fails0 = g_fail;
     home_check("home-update");

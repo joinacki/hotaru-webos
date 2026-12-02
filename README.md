@@ -1,3 +1,13 @@
+# Hotaru Enhanced — experimental fork
+
+This is an independently installable experimental fork of [renjfk/Hotaru](https://github.com/renjfk/hotaru-webos), retaining its original history, AGPL-3.0 license with OpenSSL exception and third-party notices. The upstream README follows below for attribution and historical context.
+
+**No stable fork release exists.** Use only the validated CI artifact with ID `com.joinacki.hotaru.enhanced` and name `Hotaru Enhanced`. Do not install an upstream-ID package in place of the experimental app. Keep the original Hotaru installed; sign in independently in Enhanced, and close one client before streaming with the other. Adaptive triggers are not implemented yet.
+
+See [experimental installation and acceptance](docs/EXPERIMENTAL.md).
+
+---
+
 [![CI](https://github.com/renjfk/hotaru-webos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/renjfk/hotaru-webos/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Latest Release](https://img.shields.io/github/v/release/renjfk/hotaru-webos)](https://github.com/renjfk/hotaru-webos/releases/latest)
@@ -102,7 +112,7 @@ What is proven on the TV and what only in the tests is tracked in [docs/STATUS.m
 
 ### Quick Start
 
-1. Download `com.renjfk.hotaru_<version>_arm.ipk` from the
+1. Download `com.joinacki.hotaru.enhanced_<version>_arm.ipk` from the
    [latest release](https://github.com/renjfk/hotaru-webos/releases/latest)
 2. Install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or from this repository:
    `scripts/tv.sh key <passphrase>` once, then `scripts/tv.sh install <file.ipk>`
@@ -121,7 +131,7 @@ On Linux ARM64 (the CI build host), or macOS with Apple silicon using the option
 git clone --recursive https://github.com/renjfk/hotaru-webos.git && cd hotaru-webos
 scripts/webos-sdk.sh                 # webosbrew's toolchain and ares-cli-rs into ~/webos-sdk
 scripts/chiaki-lib-build-webos.sh    # libchiaki and its static dependencies (once)
-./build.sh                           # dist/com.renjfk.hotaru_<version>_arm.ipk
+./build.sh                           # dist/com.joinacki.hotaru.enhanced_<version>_arm.ipk
 ```
 
 Without the libchiaki step the app builds with a simulated session backend, which is handy for UI work.

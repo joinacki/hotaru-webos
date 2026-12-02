@@ -1,6 +1,7 @@
 """Inspect IPK without extracting to disk. Presence checks are not a license audit."""
 import io
 import json
+import re
 from pathlib import Path, PurePosixPath
 import struct
 import sys
@@ -58,17 +59,38 @@ def validate(path):
     control = archive_member(outer, "control")
     require("control" in control, "missing control")
     require(not any(PurePosixPath(k).name in {"preinst", "postinst", "prerm", "postrm"} for k in control), "maintainer scripts")
+    fields = {}
+    for line in control["control"].decode("utf-8").splitlines():
+        if line and not line[0].isspace() and ":" in line:
+            key, value = line.split(":", 1)
+            require(key not in fields, "duplicate control field")
+            fields[key] = value.strip()
+    app_id = "com.joinacki.hotaru.enhanced"
+    require(fields.get("Package") == app_id, "refusing non-experimental package")
+    version = fields.get("Version", "")
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), "invalid version")
+    require(fields.get("Architecture") == "arm", "unexpected package architecture")
     data = archive_member(outer, "data")
-    app = "usr/palm/applications/com.renjfk.hotaru/"
+    app = "usr/palm/applications/" + app_id + "/"
     manifests = [k for k in data if k == app + "appinfo.json" or k.endswith("/" + app + "appinfo.json")]
     require(len(manifests) == 1, "missing or duplicate app manifest")
     prefix = manifests[0].removesuffix("appinfo.json")
     manifest = json.loads(data[manifests[0]])
-    require(manifest.get("id") == "com.renjfk.hotaru" and manifest.get("version") == "0.3.0" and manifest.get("main") == "hotaru", "manifest mismatch")
-    elf = data.get(prefix + "hotaru", b"")
+    require(all(k.startswith(prefix) for k in data), "payload outside experimental app")
+    require(manifest.get("id") == app_id and manifest.get("version") == version
+            and manifest.get("main") == "hotaru-enhanced"
+            and manifest.get("title") == "Hotaru Enhanced", "manifest mismatch")
+    elf = data.get(prefix + "hotaru-enhanced", b"")
     require(len(elf) >= 52 and elf[:6] == b"\x7fELF\x01\x01", "not ELF32 LE")
     kind, machine = struct.unpack_from("<HH", elf, 16)
     require(kind in (2, 3) and machine == 40, "not ARM executable")
+    for value in (app_id, "/tmp/hotaru-enhanced.log", "/tmp/hotaru-enhanced-probe",
+                  "/tmp/hotaru-enhanced", "hotaru-enhanced.conf", "conf-enhanced",
+                  "joinacki/hotaru-webos"):
+        require(value.encode() + b"\x00" in elf or value.encode() in elf, "missing binary identity " + value)
+    for value in ("com.renjfk.hotaru", "/tmp/hotaru.log", "/tmp/hotaru-probe", "renjfk/hotaru-webos"):
+        require(value.encode() not in elf, "upstream runtime identity " + value)
+    print("PACKAGE_IDENTITY=PASS\nRUNTIME_IDENTITY_STRINGS=PASS")
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/chiaki-ng.txt", "licenses/openssl.txt", "licenses/curl.txt", "licenses/lvgl.txt"):
         require(bool(data.get(prefix + name)), "missing " + name)
     print("IPK_BUILD=PASS\nARM_ELF_VALIDATION=PASS\nLICENSE_FILES_PRESENT=PASS")
