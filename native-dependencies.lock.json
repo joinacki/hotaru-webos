@@ -3,7 +3,10 @@
   "scope": "static-linked-native-libraries",
   "toolchain": {
     "tag": "webos-d7ed7ee.6",
-    "archive_digest": "unverified"
+    "ares_tag": "v0.7.0",
+    "asset_lock": "sdk-lock.json",
+    "host_python_requirements": "host-python-requirements.txt",
+    "protoc_version": "35.1"
   },
   "components": [
     {
