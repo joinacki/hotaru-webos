@@ -85,6 +85,90 @@ jobs:
           cmake -S sim -B out/sim -DCMAKE_BUILD_TYPE=Release -Wno-dev
           cmake --build out/sim -j"$(nproc)"
 
+  security:
+    name: Trivy security scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      TRIVY_VERSION: "0.77.0"
+      TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+      TRIVY_DISABLE_TELEMETRY: "true"
+      TRIVY_SKIP_VERSION_CHECK: "true"
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Install checksum-pinned Trivy
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/trivy.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+            -o "$archive"
+          printf '%s  %s\n' "$TRIVY_SHA256" "$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/trivy-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/trivy-bin" trivy
+          "$RUNNER_TEMP/trivy-bin/trivy" --version
+          echo "$RUNNER_TEMP/trivy-bin" >> "$GITHUB_PATH"
+
+      - name: Vulnerability and configuration inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/trivy-reports"
+          trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL \
+            --skip-dirs .git --timeout 8m --exit-code 0 --format json \
+            --output "$RUNNER_TEMP/trivy-inventory.json" .
+          # Publish identifiers and remediation metadata, not raw code snippets.
+          jq -e '{
+            SchemaVersion,
+            Results: [.Results[]? | {
+              Target, Class, Type,
+              Vulnerabilities: [.Vulnerabilities[]? | {
+                VulnerabilityID, PkgName, InstalledVersion, FixedVersion, Severity
+              }],
+              Misconfigurations: [.Misconfigurations[]? | {ID, Severity, Status}]
+            }]
+          }' "$RUNNER_TEMP/trivy-inventory.json" > "$RUNNER_TEMP/trivy-reports/inventory.json"
+          jq -r '"Detected vulnerability findings (HIGH/CRITICAL): " +
+            ([.Results[].Vulnerabilities[]] | length | tostring),
+            "Detected misconfiguration findings (HIGH/CRITICAL): " +
+            ([.Results[].Misconfigurations[]] | length | tostring)' \
+            "$RUNNER_TEMP/trivy-reports/inventory.json" >> "$GITHUB_STEP_SUMMARY"
+          echo "Vulnerability and misconfiguration policy: initial report-only baseline." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Secret scan (blocking, no secret values published)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          report="$RUNNER_TEMP/trivy-secrets.json"
+          trap 'rm -f "$report"' EXIT
+          trivy fs --scanners secret --skip-dirs .git --timeout 5m \
+            --exit-code 0 --format json --output "$report" .
+          count=$(jq -e '[.Results[]?.Secrets[]?] | length' "$report")
+          printf 'Secret findings: %s\n' "$count" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$count" -ne 0 ]; then
+            echo "::error::Potential secrets detected; review privately before merging."
+            exit 1
+          fi
+          echo TRIVY_SECRET_SCAN=PASS
+
+      - name: Upload sanitized Trivy report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trivy-security-report
+          path: ${{ runner.temp }}/trivy-reports/inventory.json
+          if-no-files-found: warn
+          retention-days: 7
+
   tv:
     name: TV build and package acceptance
     runs-on: ubuntu-24.04-arm
