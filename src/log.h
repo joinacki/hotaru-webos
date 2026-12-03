@@ -15,8 +15,9 @@
 #define HOTARU_LOG_H
 
 #include <stdbool.h>
+#include "identity.h"
 
-#define LOG_PATH "/tmp/hotaru.log"
+#define LOG_PATH HOTARU_LOG_PATH
 
 typedef enum { LOG_INFO, LOG_OK, LOG_WARN, LOG_ERR } log_level_t;
 

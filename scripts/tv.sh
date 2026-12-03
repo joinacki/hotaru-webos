@@ -12,7 +12,7 @@
 #   scripts/tv.sh launch [--probe]     start it; --probe turns diagnostics on for this run
 #   scripts/tv.sh stop
 #   scripts/tv.sh running              is it running
-#   scripts/tv.sh log [-f]             print /tmp/hotaru.log (-f: follow it)
+#   scripts/tv.sh log [-f]             print /tmp/hotaru-enhanced.log (-f: follow it)
 #   scripts/tv.sh save                 copy the log to out/tv-logs/<time>.log
 #
 # Env: WEBOS_HOST (default LGwebOSTV.local), WEBOS_PORT (9922), WEBOS_USER (prisoner),
@@ -20,14 +20,14 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_ID="com.renjfk.hotaru"
+APP_ID="com.joinacki.hotaru.enhanced"
 WEBOS_HOST="${WEBOS_HOST:-LGwebOSTV.local}"
 WEBOS_PORT="${WEBOS_PORT:-9922}"
 WEBOS_USER="${WEBOS_USER:-prisoner}"
 WEBOS_KEY="${WEBOS_KEY:-$HOME/.ssh/webos_rsa}"
 TV_TMP="/media/developer/temp"
-TV_LOG="/tmp/hotaru.log"
-PROBE_FLAG="/tmp/hotaru-probe"   # src/main.c: probe mode for the run when it exists
+TV_LOG="/tmp/hotaru-enhanced.log"
+PROBE_FLAG="/tmp/hotaru-enhanced-probe"   # src/main.c: probe mode for the run when it exists
 LUNA="/usr/bin/luna-send-pub"
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -75,8 +75,10 @@ cmd_install() {
         [ -n "$ipk" ] || die "no dist/*.ipk: run ./build.sh, or pass the .ipk"
     fi
     [ -f "$ipk" ] || die "no such file: $ipk"
+    python3 "$ROOT/tests/baseline/validate_ipk.py" "$ipk" || die "not a validated experimental IPK"
     local remote
-    remote="$TV_TMP/$(basename "$ipk")"
+    # Never use an arbitrary filename in the remote shell.
+    remote="$TV_TMP/$APP_ID.ipk"
     echo "uploading $(basename "$ipk")"
     ssh_tv "cat > '$remote'" <"$ipk"
     echo "installing"

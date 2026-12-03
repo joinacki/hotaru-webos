@@ -23,6 +23,7 @@
 #include "app.h"
 #include "config/config.h"
 #include "input/input.h"
+#include "input/dualsense.h"
 #include "log.h"
 #include "platform/display.h"
 #include "platform/tv.h"
@@ -30,7 +31,7 @@
 #include "ui/theme.h"
 #include "ui/ui.h"
 
-#define PROBE_FLAG     "/tmp/hotaru-probe"
+#define PROBE_FLAG     HOTARU_PROBE_FLAG
 #define PROBE_FRAME_MS 5000
 
 static bool probe_requested(int argc, char **argv) {
@@ -165,7 +166,7 @@ static void poll_sdl(void) {
 int main(int argc, char **argv) {
     log_init(LOG_PATH);
     tv_identity_log(); /* model and webOS version first: a report that names them needs no follow-up question */
-    log_msg("Hotaru %s starting (LVGL %d.%d.%d)", HOTARU_VERSION, LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR,
+    log_msg(HOTARU_APP_NAME " %s starting (LVGL %d.%d.%d)", HOTARU_VERSION, LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR,
             LVGL_VERSION_PATCH);
     for (int i = 1; i < argc; i++) log_msg("argument %d: %s", i, argv[i]);
 
@@ -218,6 +219,7 @@ int main(int argc, char **argv) {
         probe_frame((double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency());
         SDL_Delay(5);
     }
+    dualsense_shutdown();
     log_msg("exiting");
     display_shutdown();
     log_close();

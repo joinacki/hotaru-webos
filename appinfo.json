@@ -1,14 +1,17 @@
 {
-  "id": "com.renjfk.hotaru",
+  "id": "com.joinacki.hotaru.enhanced",
   "type": "native",
-  "main": "hotaru",
+  "main": "hotaru-enhanced",
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "iconColor": "#1A61BC",
-  "title": "Hotaru",
-  "appDescription": "PlayStation Remote Play for LG webOS",
-  "version": "0.1.0",
-  "vendor": "renjfk",
+  "title": "Hotaru Enhanced",
+  "appDescription": "Experimental PlayStation Remote Play fork of renjfk/Hotaru",
+  "version": "0.3.0",
+  "vendor": "joinacki",
   "resolution": "1920x1080",
-  "requiredPermissions": [ "network.http", "network.https" ]
+  "requiredPermissions": [
+    "network.http",
+    "network.https"
+  ]
 }

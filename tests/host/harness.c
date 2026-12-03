@@ -366,6 +366,8 @@ static void test_persistence(void) {
     c->stream.custom = true;
     c->input.rumble = false;
     c->input.touchpad = false;
+    c->input.motion = false;
+    c->input.indicators = false;
     c->session.sleep_on_disconnect = true;
     config_host_t h = { .nickname = "Round \\ trip\nPS5",
                         .addr = "10.0.0.7",
@@ -391,26 +393,26 @@ static void test_persistence(void) {
     const config_host_t *r = config_host(0);
     const config_psn_t *p = config_psn_at(0);
     expect(loaded && c->stream.codec == CODEC_H264 && c->stream.height == 720 && c->stream.bitrate_kbps == 23000 &&
-               c->stream.custom && !c->input.rumble && !c->input.touchpad && c->session.sleep_on_disconnect &&
-               config_host_count() == 1 && r && !strcmp(r->nickname, h.nickname) && !strcmp(r->addr, h.addr) &&
-               r->is_ps5 && !memcmp(r->server_mac, h.server_mac, 6) && !memcmp(r->rp_regist_key, h.rp_regist_key, 16) &&
-               r->via_psn && !memcmp(r->psn_uid, h.psn_uid, 32) && !memcmp(r->rp_key, h.rp_key, 16) && p->linked &&
-               !memcmp(p->account_id, acc, 8) && !strcmp(p->online_id, "tester") &&
-               !strcmp(p->access_token, "access=token") && !strcmp(p->refresh_token, "refresh-token") &&
-               !strcmp(config_device_uid(), duid),
+               c->stream.custom && !c->input.rumble && !c->input.touchpad && !c->input.motion && !c->input.indicators &&
+               c->session.sleep_on_disconnect && config_host_count() == 1 && r && !strcmp(r->nickname, h.nickname) &&
+               !strcmp(r->addr, h.addr) && r->is_ps5 && !memcmp(r->server_mac, h.server_mac, 6) &&
+               !memcmp(r->rp_regist_key, h.rp_regist_key, 16) && r->via_psn && !memcmp(r->psn_uid, h.psn_uid, 32) &&
+               !memcmp(r->rp_key, h.rp_key, 16) && p->linked && !memcmp(p->account_id, acc, 8) &&
+               !strcmp(p->online_id, "tester") && !strcmp(p->access_token, "access=token") &&
+               !strcmp(p->refresh_token, "refresh-token") && !strcmp(config_device_uid(), duid),
            "settings, consoles, PSN account and device UID survive save + load");
 
     /* bad lines, unknown keys and older builds' keys */
     static const char junk[] = "garbage \x01\x02 no equals sign\nstream.bitrate_kbps=lots\nstream.fps=45\n"
                                "host.99.addr=10.0.0.9\nhost.0.server_mac=zz\ninput.cursor_speed=120\n"
-                               "input.touchpad=0\ninput.motion=0\n";
+                               "input.touchpad=0\ninput.motion=0\ninput.indicators=0\n";
     FILE *f = fopen(config_path(), "w");
     fputs(junk, f);
     for (int i = 0; i < 3000; i++) fputc('x', f); /* a line longer than any valid one */
     fputs("\ninput.touch=0\n", f);
     fclose(f);
     expect(config_load() && c->stream.bitrate_kbps == 15000 && c->stream.fps == 60 && config_host_count() == 0 &&
-               !c->input.touchpad && !c->session.sleep_on_disconnect,
+               !c->input.touchpad && !c->input.motion && !c->input.indicators && !c->session.sleep_on_disconnect,
            "a corrupt file: bad lines and unknown keys are skipped, good ones kept, the rest defaults");
     unlink(config_path());
     config_load();
@@ -1852,10 +1854,12 @@ int main(int argc, char **argv) {
     pad_ev(EV_ABS, ABS_MT_TRACKING_ID, 1);
     pad_ev(EV_ABS, ABS_MT_POSITION_X, 500);
     pump(80);
-    bool touch_on = session_last_pad()->touch_down && session_last_pad()->touch_x == 500;
+    bool touch_on = session_last_pad()->touch_down && session_last_pad()->touch_x == 500 &&
+                    session_last_pad()->touches[0].active && !session_last_pad()->touches[1].active;
     config_get()->input.touchpad = false;
     pump(80);
-    bool touch_off = !session_last_pad()->touch_down;
+    bool touch_off = !session_last_pad()->touch_down && !session_last_pad()->touches[0].active &&
+                     !session_last_pad()->touches[1].active;
     config_get()->input.touchpad = true;
     pad_ev(EV_ABS, ABS_MT_TRACKING_ID, -1);
     pump(80);
@@ -2161,15 +2165,15 @@ int main(int argc, char **argv) {
     pump(600);
     bool waited = splash_active() && !home_update_note()[0] && !strcmp(app_update_version(), "99.0");
     pump(1600);
-    lv_obj_t *note = find_btn(home_root(), "github.com/renjfk/hotaru-webos");
-    expect(waited && !splash_active() && !strcmp(home_update_note(), "Hotaru 99.0 is available") && note &&
+    lv_obj_t *note = find_btn(home_root(), "github.com/joinacki/hotaru-webos");
+    expect(waited && !splash_active() && !strcmp(home_update_note(), "Hotaru Enhanced 99.0 is available") && note &&
                visible(note),
            "a newer release: once the splash is gone, a notice names the version and where to get it");
     lv_area_t row;
     lv_obj_get_coords(home_row(HOME_CONSOLES), &row);
     expect(note && note->coords.y2 < row.y1 && note->coords.x2 < W && note->coords.y1 >= 0,
            "the notice sits in the top bar, above the tile row");
-    expect(find_btn(home_root(), "Version 99.0 is available at github.com/renjfk/hotaru-webos") != NULL,
+    expect(find_btn(home_root(), "Version 99.0 is available at github.com/joinacki/hotaru-webos") != NULL,
            "Settings > About names the new version too");
     fails0 = g_fail;
     home_check("home-update");

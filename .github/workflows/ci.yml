@@ -8,10 +8,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     name: Lint
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
@@ -20,13 +24,18 @@ jobs:
         uses: jdx/mise-action@v5
 
       - name: Install SDL2
-        run: brew install sdl2 pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config libjson-c-dev
 
       - name: Fetch LVGL
         run: git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
 
       - name: Format check (clang-format)
-        run: mise run lint:format
+        run: |
+          if ! mise run lint:format; then
+            mise run format
+            git diff -- src tests design
+            exit 1
+          fi
 
       - name: Static analysis (clang-tidy)
         run: mise run lint:tidy
@@ -39,16 +48,34 @@ jobs:
 
   host:
     name: Host tests and simulator
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Install SDL2
-        run: brew install sdl2 pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config libjson-c-dev
 
       - name: Fetch LVGL
         run: git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
+
+      - name: Isolated identity and config regression
+        run: python3 tests/baseline/test_identity.py
+
+      - name: DualSense trigger, haptics and indicator transport tests
+        run: python3 tests/baseline/test_triggers.py
+
+      - name: Touchpad sibling and two-contact protocol tests
+        run: python3 tests/baseline/test_touchpad.py
+
+      - name: Motion sensor and real libchiaki fusion tests
+        run: |
+          git submodule update --init chiaki-ng
+          test "$(git -C chiaki-ng rev-parse HEAD)" = 43728af2e639fecb8a7af1cd68c29820a40de973
+          python3 tests/baseline/test_motion.py
+
+      - name: Controller battery parser and ownership tests
+        run: python3 tests/baseline/test_battery.py
 
       - name: Host tests
         run: tests/host/run.sh
@@ -56,18 +83,153 @@ jobs:
       - name: Build the simulator
         run: |
           cmake -S sim -B out/sim -DCMAKE_BUILD_TYPE=Release -Wno-dev
-          cmake --build out/sim -j"$(sysctl -n hw.ncpu)"
+          cmake --build out/sim -j"$(nproc)"
+
+  security:
+    name: Trivy security scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      TRIVY_VERSION: "0.77.0"
+      TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+      TRIVY_DISABLE_TELEMETRY: "true"
+      TRIVY_SKIP_VERSION_CHECK: "true"
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Install checksum-pinned Trivy
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/trivy.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+            -o "$archive"
+          printf '%s  %s\n' "$TRIVY_SHA256" "$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/trivy-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/trivy-bin" trivy
+          "$RUNNER_TEMP/trivy-bin/trivy" --version
+          echo "$RUNNER_TEMP/trivy-bin" >> "$GITHUB_PATH"
+
+      - name: Vulnerability and configuration inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/trivy-reports"
+          trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL \
+            --skip-dirs .git --timeout 8m --exit-code 0 --format json \
+            --output "$RUNNER_TEMP/trivy-inventory.json" .
+          # Publish identifiers and remediation metadata, not raw code snippets.
+          jq -e '{
+            SchemaVersion,
+            Results: [.Results[]? | {
+              Target, Class, Type,
+              Vulnerabilities: [.Vulnerabilities[]? | {
+                VulnerabilityID, PkgName, InstalledVersion, FixedVersion, Severity
+              }],
+              Misconfigurations: [.Misconfigurations[]? | {ID, Severity, Status}]
+            }]
+          }' "$RUNNER_TEMP/trivy-inventory.json" > "$RUNNER_TEMP/trivy-reports/inventory.json"
+          jq -r '"Detected vulnerability findings (HIGH/CRITICAL): " +
+            ([.Results[].Vulnerabilities[]] | length | tostring),
+            "Detected misconfiguration findings (HIGH/CRITICAL): " +
+            ([.Results[].Misconfigurations[]] | length | tostring)' \
+            "$RUNNER_TEMP/trivy-reports/inventory.json" >> "$GITHUB_STEP_SUMMARY"
+          echo "Vulnerability and misconfiguration policy: initial report-only baseline." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Secret scan (blocking, no secret values published)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          report="$RUNNER_TEMP/trivy-secrets.json"
+          trap 'rm -f "$report"' EXIT
+          trivy fs --scanners secret --skip-dirs .git --timeout 5m \
+            --exit-code 0 --format json --output "$report" .
+          count=$(jq -e '[.Results[]?.Secrets[]?] | length' "$report")
+          printf 'Secret findings: %s\n' "$count" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$count" -ne 0 ]; then
+            echo "::error::Potential secrets detected; review privately before merging."
+            exit 1
+          fi
+          echo TRIVY_SECRET_SCAN=PASS
+
+      - name: Upload sanitized Trivy report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trivy-security-report
+          path: ${{ runner.temp }}/trivy-reports/inventory.json
+          if-no-files-found: warn
+          retention-days: 7
 
   tv:
-    name: TV build
-    runs-on: macos-latest
+    name: TV build and package acceptance
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
 
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify baseline ancestry and fork identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 1b15f8ce2b90d5d4d1bf769bbc32f395b825a95c HEAD
+          test "$(git -C chiaki-ng rev-parse HEAD)" = 43728af2e639fecb8a7af1cd68c29820a40de973
+          test "$(uname -s)-$(uname -m)" = Linux-aarch64
+          test "$(jq -er .id appinfo.json)" = com.joinacki.hotaru.enhanced
+          echo BASELINE_ANCESTRY=PASS
 
       - name: Build the .ipk
+        id: package
         uses: ./.github/actions/build-ipk
         with:
-          version: 0.0.${{ github.run_number }}
+          version: ${{ format('0.3.{0}', github.run_number) }}
+
+      - name: Require actual Remote Play and hardware media
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s out/chiaki-lib-staging/lib/libchiaki.a
+          test -s out/chiaki-lib-staging/link.txt
+          test -s out/build/hotaru-enhanced
+          grep -F -- '-DHOTARU_HAVE_LIBCHIAKI=1' out/build/CMakeFiles/hotaru.dir/flags.make
+          grep -F -- '-DHOTARU_HAVE_NDL=1' out/build/CMakeFiles/hotaru.dir/flags.make
+          python3 -c 'from pathlib import Path; assert b"motion: matched Bluetooth DualSense sensor sibling" in Path("out/build/hotaru-enhanced").read_bytes(), "motion reader missing from actual TV binary"'
+          echo MOTION_REAL_ARM_READER=PASS
+          echo SOURCE_BUILD=PASS
+
+      - name: Validate isolated experimental package
+        shell: bash
+        env:
+          IPK: ${{ steps.package.outputs.ipk }}
+        run: |
+          set -euo pipefail
+          python3 tests/baseline/validate_ipk.py "$IPK"
+          sha256sum "$IPK"
+          echo DEVICE_INSTALL=NOT_RUN
+          echo HARDWARE_ACCEPTANCE=NOT_RUN
+          printf 'source_commit=%s\ncheckout_commit=%s\n' "${{ github.event.pull_request.head.sha || github.sha }}" "$(git rev-parse HEAD)" > dist/SOURCE.txt
+
+      - name: Upload experimental IPK (no release)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: hotaru-enhanced-hardware-fix-experimental
+          path: |
+            dist/com.joinacki.hotaru.enhanced_*.ipk
+            dist/com.joinacki.hotaru.enhanced_*.ipk.sha256
+            dist/SOURCE.txt
+          if-no-files-found: error
+          retention-days: 3

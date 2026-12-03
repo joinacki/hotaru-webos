@@ -44,6 +44,7 @@
 #include <chiaki/audioreceiver.h>
 #include <chiaki/common.h>
 #include <chiaki/controller.h>
+#include "motion_fusion.h"
 #include <chiaki/discovery.h>
 #include <chiaki/discoveryservice.h>
 #include <chiaki/log.h>
@@ -52,6 +53,7 @@
 #include <chiaki/session.h>
 
 #include "../log.h"
+#include "../input/dualsense.h"
 #include "../media/feeder.h"
 #include "../media/ndl.h"
 #include "../media/pacer.h"
@@ -89,8 +91,15 @@ static ChiakiSession g_session;
 static bool g_session_active;
 static config_host_t g_host;
 static session_pad_t g_last_pad; /* last pad state, for tests/diagnostics */
+static touch_wire_t g_touch_wire;
+static motion_fusion_t g_motion_fusion;
+static SDL_atomic_t g_motion_recenter;
 static session_event_t g_sessq[EV_QUEUE];
 static unsigned g_sess_head, g_sess_tail;
+static session_event_t g_trigger_latest;
+static bool g_trigger_pending, g_trigger_accept;
+static session_event_t g_led_latest;
+static bool g_led_pending;
 
 static ChiakiRegist g_regist;
 static bool g_regist_active;
@@ -146,6 +155,31 @@ static void lib_init(void) {
 
 static void sess_push(const session_event_t *ev) {
     if (g_lock) SDL_LockMutex(g_lock);
+    if (ev->type == SESSION_EV_QUIT) {
+        g_trigger_accept = false;
+        g_trigger_pending = g_led_pending = false;
+    }
+    if (ev->type == SESSION_EV_INDICATORS) {
+        if (g_trigger_accept) {
+            if (!g_led_pending || g_led_latest.pad_epoch != ev->pad_epoch) g_led_latest = *ev;
+            else {
+                if (ev->indicators.mask & LED_RGB) memcpy(g_led_latest.indicators.rgb, ev->indicators.rgb, 3);
+                if (ev->indicators.mask & LED_PLAYER) g_led_latest.indicators.player = ev->indicators.player;
+                g_led_latest.indicators.mask |= ev->indicators.mask;
+            }
+            g_led_pending = true;
+        }
+        if (g_lock) SDL_UnlockMutex(g_lock);
+        return;
+    }
+    if (ev->type == SESSION_EV_TRIGGER) {
+        if (g_trigger_accept) {
+            g_trigger_latest = *ev;
+            g_trigger_pending = true;
+        }
+        if (g_lock) SDL_UnlockMutex(g_lock);
+        return;
+    }
     if (g_sess_tail - g_sess_head < EV_QUEUE) g_sessq[g_sess_tail++ % EV_QUEUE] = *ev;
     else if (ev->type == SESSION_EV_QUIT) g_sessq[(g_sess_tail - 1) % EV_QUEUE] = *ev; /* full: a quit wins */
     if (g_lock) SDL_UnlockMutex(g_lock);
@@ -382,6 +416,27 @@ static void session_event_cb(ChiakiEvent *event, void *user) {
             ev.rumble_left = event->rumble.left;
             ev.rumble_right = event->rumble.right;
             break;
+        case CHIAKI_EVENT_MOTION_RESET: SDL_AtomicSet(&g_motion_recenter, 1); return;
+        case CHIAKI_EVENT_LED_COLOR:
+            ev.type = SESSION_EV_INDICATORS;
+            ev.pad_epoch = dualsense_epoch();
+            ev.indicators.mask = LED_RGB;
+            memcpy(ev.indicators.rgb, event->led_state, 3);
+            break;
+        case CHIAKI_EVENT_PLAYER_INDEX:
+            ev.type = SESSION_EV_INDICATORS;
+            ev.pad_epoch = dualsense_epoch();
+            ev.indicators.mask = LED_PLAYER;
+            ev.indicators.player = event->player_index;
+            break;
+        case CHIAKI_EVENT_TRIGGER_EFFECTS:
+            ev.type = SESSION_EV_TRIGGER;
+            ev.pad_epoch = dualsense_epoch();
+            ev.triggers.left[0] = event->trigger_effects.type_left;
+            ev.triggers.right[0] = event->trigger_effects.type_right;
+            memcpy(ev.triggers.left + 1, event->trigger_effects.left, 10);
+            memcpy(ev.triggers.right + 1, event->trigger_effects.right, 10);
+            break;
         case CHIAKI_EVENT_QUIT:
             ev.type = SESSION_EV_QUIT;
             snprintf(ev.reason, sizeof(ev.reason), "%s",
@@ -473,11 +528,20 @@ static void fill_video_profile(ChiakiConnectInfo *info, const config_host_t *hos
     info->video_profile.codec = codec;
 }
 
+static void haptics_frame_cb(uint8_t *buf, size_t size, void *user) {
+    (void)user;
+    dualsense_haptics_frame(buf, size);
+}
+
 /* libchiaki startup shared by both paths: media, callbacks + chiaki_session_start */
 static bool session_begin(const stream_settings_t *stream) {
     media_begin(stream);
     ChiakiAudioSink sink = { .user = NULL, .header_cb = audio_header_cb, .frame_cb = audio_frame_cb };
     chiaki_session_set_audio_sink(&g_session, &sink);
+    if (g_session.connect_info.enable_dualsense) {
+        ChiakiAudioSink haptics = { .user = NULL, .frame_cb = haptics_frame_cb };
+        chiaki_session_set_haptics_sink(&g_session, &haptics);
+    }
     chiaki_session_set_event_cb(&g_session, session_event_cb, NULL);
     chiaki_session_set_video_sample_cb(&g_session, video_sample_cb, NULL);
     ChiakiErrorCode err = chiaki_session_start(&g_session);
@@ -490,7 +554,7 @@ static bool session_begin(const stream_settings_t *stream) {
     return true;
 }
 
-static bool session_start_lan(const config_host_t *host, const stream_settings_t *stream) {
+static bool session_start_lan(const config_host_t *host, const stream_settings_t *stream, bool enable_dualsense) {
     memset(&g_session, 0, sizeof(g_session));
 
     ChiakiConnectInfo info = { 0 };
@@ -502,7 +566,8 @@ static bool session_start_lan(const config_host_t *host, const stream_settings_t
     if (account >= 0) memcpy(info.psn_account_id, config_psn_at(account)->account_id, CHIAKI_PSN_ACCOUNT_ID_SIZE);
     info.video_profile_auto_downgrade = true;
     info.enable_idr_on_fec_failure = true;
-    /* TODO(input): enable_dualsense needs a haptics sink (chiaki_session_set_haptics_sink) to be wired first */
+    info.enable_dualsense = enable_dualsense;
+    log_msg("session: DualSense negotiation %s (LAN)", info.enable_dualsense ? "enabled" : "disabled");
     fill_video_profile(&info, host, stream);
     /* Wi-Fi only: let congestion control trim the bitrate rather than never seeing loss (chiaki-ng default) */
     info.packet_loss_max = 0.05;
@@ -552,6 +617,7 @@ typedef struct {
     uint8_t psn_id[CHIAKI_PSN_ACCOUNT_ID_SIZE];
     char token[256];
     char nickname[64];
+    bool enable_dualsense;
 } psn_conn_job;
 
 /* The holepunch handshake is the blocking part (UPnP, PSN session create/start, STUN), so it
@@ -603,6 +669,8 @@ static int psn_conn_thread(void *data) {
 
     ChiakiConnectInfo info = { 0 };
     info.ps5 = job->host.is_ps5;
+    info.enable_dualsense = job->enable_dualsense;
+    log_msg("session: DualSense negotiation %s (PSN)", info.enable_dualsense ? "enabled" : "disabled");
     info.holepunch_session = hp;
     info.video_profile_auto_downgrade = true;
     info.enable_idr_on_fec_failure = true;
@@ -655,7 +723,7 @@ done:
     return 0;
 }
 
-static bool session_start_psn(const config_host_t *host, const stream_settings_t *stream) {
+static bool session_start_psn(const config_host_t *host, const stream_settings_t *stream, bool enable_dualsense) {
     int ai = config_psn_find(host->psn_account_id);
     if (ai < 0) {
         log_event(LOG_ERR, "NET", "This console is paired with a PSN account that is not signed in");
@@ -672,6 +740,7 @@ static bool session_start_psn(const config_host_t *host, const stream_settings_t
     memset(job, 0, sizeof(*job));
     job->host = *host;
     job->stream = *stream;
+    job->enable_dualsense = enable_dualsense;
     memcpy(job->psn_id, psn->account_id, sizeof(job->psn_id));
     snprintf(job->token, sizeof(job->token), "%s", psn->access_token);
     snprintf(job->nickname, sizeof(job->nickname), "%s", host->nickname);
@@ -692,11 +761,28 @@ static bool session_start_psn(const config_host_t *host, const stream_settings_t
 bool session_start(const config_host_t *host, const stream_settings_t *stream) {
     lib_init();
     if (g_session_active || g_psn_connect_active || !host || !stream) return false;
-    if (host->via_psn && !host->addr[0]) return session_start_psn(host, stream);
-    return session_start_lan(host, stream);
+    memset(&g_touch_wire, 0, sizeof(g_touch_wire));
+    motion_fusion_reset(&g_motion_fusion);
+    SDL_AtomicSet(&g_motion_recenter, 0);
+    bool enable_dualsense = host->is_ps5 && dualsense_ready();
+    if (g_lock) SDL_LockMutex(g_lock);
+    g_trigger_pending = g_led_pending = false;
+    g_trigger_accept = enable_dualsense;
+    if (g_lock) SDL_UnlockMutex(g_lock);
+    bool started = host->via_psn && !host->addr[0] ? session_start_psn(host, stream, enable_dualsense)
+                                                   : session_start_lan(host, stream, enable_dualsense);
+    if (!started) {
+        if (g_lock) SDL_LockMutex(g_lock);
+        g_trigger_accept = g_trigger_pending = g_led_pending = false;
+        if (g_lock) SDL_UnlockMutex(g_lock);
+    }
+    return started;
 }
 
 void session_stop(void) {
+    if (g_lock) SDL_LockMutex(g_lock);
+    g_trigger_accept = g_trigger_pending = g_led_pending = false;
+    if (g_lock) SDL_UnlockMutex(g_lock);
     if (g_psn_connect_active) { /* the worker cleans itself up and stops the session if it got one */
         g_psn_cancel = true;
         return;
@@ -818,6 +904,14 @@ bool session_poll(session_event_t *out) {
     if (g_sess_head != g_sess_tail) {
         *out = g_sessq[g_sess_head++ % EV_QUEUE];
         got = true;
+    } else if (g_trigger_pending) {
+        *out = g_trigger_latest;
+        g_trigger_pending = false;
+        got = true;
+    } else if (g_led_pending) {
+        *out = g_led_latest;
+        g_led_pending = false;
+        got = true;
     }
     if (g_lock) SDL_UnlockMutex(g_lock);
     return got;
@@ -860,12 +954,17 @@ void session_set_pad(const session_pad_t *pad) {
     st.left_y = pad->left_y;
     st.right_x = pad->right_x;
     st.right_y = pad->right_y;
-    if (pad->touch_down) {
-        st.touches[0].x = pad->touch_x;
-        st.touches[0].y = pad->touch_y;
-        st.touches[0].id = 0;
-        st.touch_id_next = 1;
+    touch_wire_update(&g_touch_wire, pad->touches, pad->touch_normalized, g_host.is_ps5);
+    for (unsigned i = 0; i < TOUCH_CONTACTS; i++) {
+        const touch_wire_contact_t *touch = &g_touch_wire.contacts[i];
+        if (!touch->active) continue;
+        st.touches[i].x = touch->x;
+        st.touches[i].y = touch->y;
+        st.touches[i].id = (int8_t)touch->id;
     }
+    st.touch_id_next = g_touch_wire.next_id;
+    bool recenter = SDL_AtomicCAS(&g_motion_recenter, 1, 0);
+    motion_fusion_apply(&g_motion_fusion, &pad->motion, recenter, &st);
     chiaki_session_set_controller_state(&g_session, &st);
 }
 

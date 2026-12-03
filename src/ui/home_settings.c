@@ -13,6 +13,7 @@
 #include "../chiaki/session.h"
 #include "../config/config.h"
 #include "../input/input.h"
+#include "../input/dualsense.h"
 #include "../log.h"
 #include "art.h"
 #include "controls.h"
@@ -277,8 +278,10 @@ static void build_stream(void) {
 
 static void build_pad(void) {
     input_settings_t *in = &config_get()->input;
-    row_toggle(add_row(SET_PAD, "Rumble", "Vibrate with in-game feedback"), &in->rumble);
-    row_toggle(add_row(SET_PAD, "Touchpad", "Send touches to the console"), &in->touchpad);
+    row_toggle(add_row(SET_PAD, "Rumble / haptics", "Vibrate with in-game feedback"), &in->rumble);
+    row_toggle(add_row(SET_PAD, "Touchpad", "Send finger positions to the console"), &in->touchpad);
+    row_toggle(add_row(SET_PAD, "Motion sensors", "Send gyroscope and accelerometer"), &in->motion);
+    row_toggle(add_row(SET_PAD, "Controller lights", "Follow console lightbar and player LEDs"), &in->indicators);
     lv_obj_t *c = summary(SET_PAD, "CONTROLLER");
     g.pad_art_box = ctl_obj(c);
     lv_obj_set_size(g.pad_art_box, SUM_CW, 200);
@@ -462,7 +465,7 @@ static void build_about(void) {
     char ver[64];
     snprintf(ver, sizeof(ver), "LVGL %d.%d.%d, SDL2, libchiaki from chiaki-ng", LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR,
              LVGL_VERSION_PATCH);
-    prow_t *app = add_row(SET_ABOUT, "Hotaru " HOTARU_VERSION, "");
+    prow_t *app = add_row(SET_ABOUT, HOTARU_APP_NAME " " HOTARU_VERSION, "");
     app->kind = ROW_INFO;
     g.about_ver = app->caption;
     add_row(SET_ABOUT, "Remote Play",
@@ -473,12 +476,12 @@ static void build_about(void) {
     net->kind = ROW_INFO;
     g.about_net = net->caption;
     add_row(SET_ABOUT, "Built with", ver)->kind = ROW_INFO;
-    row_toggle(add_row(SET_ABOUT, "Diagnostics", "Logs input, discovery and frame timing to /tmp/hotaru.log"),
+    row_toggle(add_row(SET_ABOUT, "Diagnostics", "Logs input, discovery and frame timing to " LOG_PATH),
                &config_get()->debug.probe);
     lv_obj_t *c = summary(SET_ABOUT, "ABOUT");
     lv_obj_t *logo = ui_logo(c, 140);
     lv_obj_set_pos(logo, 0, 50);
-    lv_obj_t *n = ctl_label(c, FONT_TITLE, COL_TEXT, "Hotaru");
+    lv_obj_t *n = ctl_label(c, FONT_TITLE, COL_TEXT, HOTARU_APP_NAME);
     lv_obj_set_pos(n, 0, 220);
     lv_obj_t *d = ctl_label(c, FONT_CAPTION, COL_MUTED,
                             "Open source (AGPL-3.0), built on chiaki-ng. "
@@ -540,24 +543,30 @@ static void refresh_pad(void) {
                                                        : "Not found: pair it with the TV");
     lv_obj_set_style_text_color(g.pad_state, C(st == PAD_ONLINE ? COL_OK : st == PAD_OFFLINE ? COL_ERR : COL_MUTED), 0);
     /* its battery, when the pad reports one (a DualShock 4 or 3 does, a DualSense on webOS 6 does not) */
-    int pct = 0;
-    if (st == PAD_ONLINE && input_pad_battery(&pct)) {
+    pad_battery_t battery;
+    if (st == PAD_ONLINE && input_pad_battery_info(&battery)) {
+        int pct = battery.percent;
         uint32_t col = pct <= BATT_CRIT ? COL_ERR : pct <= BATT_LOW ? COL_WARN : COL_OK;
         lv_obj_set_style_bg_color(g.pad_batt_fill, C(col), 0);
         lv_obj_set_width(g.pad_batt_fill, PAD_BATT_W * pct / 100);
-        lv_label_set_text_fmt(g.pad_batt_pct, "%d%%", pct);
+        lv_label_set_text_fmt(g.pad_batt_pct, "%d%%%s", pct, pad_battery_suffix(battery.status));
         lv_obj_clear_flag(g.pad_batt, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(g.pad_batt, LV_OBJ_FLAG_HIDDEN);
     }
     /* what this pad can do on this TV (a DualSense on webOS 6: neither rumble nor touches reach the app) */
     bool on = st == PAD_ONLINE;
-    lv_label_set_text(g.rows[SET_PAD][0].caption, on && !input_pad_rumbles()
+    lv_label_set_text(g.rows[SET_PAD][0].caption, on && !input_pad_rumbles() && !dualsense_ready()
                                                       ? "This controller cannot rumble on this TV"
                                                       : "Vibrate with in-game feedback");
     lv_label_set_text(g.rows[SET_PAD][1].caption, on && !input_pad_touches()
                                                       ? "Its touches do not reach the console on this TV"
-                                                      : "Send touches to the console");
+                                                      : "Send finger positions to the console");
+    lv_label_set_text(g.rows[SET_PAD][2].caption, on && !input_pad_motion() ? "Motion sensors unavailable on this TV"
+                                                                            : "Send gyroscope and accelerometer");
+    lv_label_set_text(g.rows[SET_PAD][3].caption, on && !dualsense_indicators_ready()
+                                                      ? "Console light control unavailable on this TV"
+                                                      : "Follow console lightbar and player LEDs");
 }
 
 static void refresh_account(void) {

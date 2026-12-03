@@ -195,7 +195,9 @@ build_miniupnpc() {
     need miniupnpc "$STAGING/lib/libminiupnpc.a" || return 0
     log "miniupnpc $v"
     fetch "miniupnpc-$v.tar.gz" b0c3a27056840fd0ec9328a5a9bac3dc5e0ec6d2e8733349cf577b0aa1e70ac1 \
-        "https://miniupnp.tuxfamily.org/files/miniupnpc-$v.tar.gz"
+        "https://miniupnp.tuxfamily.org/files/miniupnpc-$v.tar.gz" \
+        "https://distfiles.macports.org/miniupnpc/miniupnpc-$v.tar.gz" \
+        "https://mse.uk.distfiles.macports.org/miniupnpc/miniupnpc-$v.tar.gz"
     unpack "miniupnpc-$v.tar.gz" "miniupnpc-$v"
     cmake_dep miniupnpc "$WORK/src/miniupnpc-$v" \
         -DUPNPC_BUILD_STATIC=ON -DUPNPC_BUILD_SHARED=OFF -DUPNPC_BUILD_TESTS=OFF -DUPNPC_BUILD_SAMPLE=OFF

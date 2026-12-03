@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-$HOME/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot}"
-ARES_BIN="${ARES_BIN:-$HOME/webos-sdk/bin/ares-cli-rs-v0.7.0-macos-aarch64}"
+SDK="${WEBOS_SDK:-$HOME/webos-sdk}"
+TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-$SDK/arm-webos-linux-gnueabi_sdk-buildroot}"
+case "$(uname -s)-$(uname -m)" in
+    Linux-aarch64) ares_platform=linux-aarch64 ;;
+    Darwin-arm64) ares_platform=macos-aarch64 ;;
+    *) ares_platform=unsupported ;;
+esac
+ARES_BIN="${ARES_BIN:-$SDK/bin/ares-cli-rs-v0.7.0-$ares_platform}"
 
 [ -f "$TOOLCHAIN_DIR/environment-setup" ] || { echo "Toolchain not found at $TOOLCHAIN_DIR" >&2; exit 1; }
 [ -x "$ARES_BIN/ares-package" ] || { echo "ares-package not found at $ARES_BIN" >&2; exit 1; }

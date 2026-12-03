@@ -1,5 +1,6 @@
 /* config/config.c - in-memory settings + the key=value file behind them (see config.h). */
 #include "config.h"
+#include "../identity.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -14,14 +15,15 @@
 #include "../log.h"
 
 #define FILE_VERSION 1
-#define FILE_NAME    "hotaru.conf"
-#define FALLBACK_DIR "/tmp/hotaru"      /* writable everywhere, cleared on boot */
-#define DUID_PREFIX  "0000000700410080" /* chiaki-ng lib/include/chiaki/remote/holepunch.h */
-#define LINE_MAX_LEN 1024               /* longest valid line: an escaped 255-char token + key */
+#define FILE_NAME    HOTARU_CONFIG_FILE
+#define FALLBACK_DIR HOTARU_FALLBACK_DIR
+#define DUID_PREFIX  "0000000700410080"
+#define LINE_MAX_LEN 1024
 
 #define DEFAULT_CONFIG                                                                                                 \
     .stream = { .codec = CODEC_H265, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 15000, .hdr = false },  \
-    .input = { .rumble = true, .touchpad = true }, .session = { .sleep_on_disconnect = false }
+    .input = { .rumble = true, .touchpad = true, .motion = true, .indicators = true },                                 \
+    .session = { .sleep_on_disconnect = false }
 
 static const config_t g_defaults = { DEFAULT_CONFIG };
 static config_t g_config = { DEFAULT_CONFIG };
@@ -64,9 +66,9 @@ static void resolve_path(void) {
     const char *env = getenv("HOTARU_CONFIG_DIR"), *home = getenv("HOME");
     if (env && *env) snprintf(g_dir, sizeof(g_dir), "%s", env);
 #ifdef __linux__
-    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/conf", home); /* the TV: HOME = app dir */
+    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_CONFIG_SUBDIR, home);
 #else
-    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/.hotaru", home);
+    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_DESKTOP_SUBDIR, home);
 #endif
     if (!g_dir[0] || !mkdir_p(g_dir)) {
         if (g_dir[0]) log_event(LOG_WARN, "CONFIG", "%s is not writable, settings last until reboot", g_dir);
@@ -117,6 +119,8 @@ static void write_all(FILE *f) {
     put_int(f, "stream.smooth_ms", c->stream.smooth_ms);
     put_int(f, "input.rumble", c->input.rumble);
     put_int(f, "input.touch", c->input.touchpad);
+    put_int(f, "input.motion", c->input.motion);
+    put_int(f, "input.indicators", c->input.indicators);
     put_int(f, "session.sleep_on_disconnect", c->session.sleep_on_disconnect);
     put_int(f, "debug.probe", c->debug.probe);
     for (int i = 0; i < g_psn_count; i++) {
@@ -307,6 +311,8 @@ static void apply(const char *k, const char *v, config_host_t *hosts, bool *seen
     else if (!strcmp(k, "stream.smooth_ms")) get_int(v, 0, 300, &s->smooth_ms);
     else if (!strcmp(k, "input.rumble")) get_bool(v, &in->rumble);
     else if (!strcmp(k, "input.touch")) get_bool(v, &in->touchpad);
+    else if (!strcmp(k, "input.motion")) get_bool(v, &in->motion);
+    else if (!strcmp(k, "input.indicators")) get_bool(v, &in->indicators);
     else if (!strcmp(k, "session.sleep_on_disconnect")) get_bool(v, &g_config.session.sleep_on_disconnect);
     else if (!strcmp(k, "debug.probe")) get_bool(v, &g_config.debug.probe);
     else if (!strncmp(k, "psn.", 4)) apply_psn(k + 4, v);

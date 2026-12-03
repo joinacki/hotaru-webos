@@ -59,13 +59,14 @@ if(CMAKE_CROSSCOMPILING)
         message(WARNING "NDL DirectMedia headers not found: building without hardware media")
     endif()
 
+    set_target_properties(hotaru PROPERTIES OUTPUT_NAME hotaru-enhanced)
     install(TARGETS hotaru RUNTIME DESTINATION .)
     install(FILES appinfo.json assets/icon.png assets/largeIcon.png DESTINATION .)
     install(DIRECTORY assets/devices DESTINATION assets)   # device art, read next to the binary (ui/art.c)
     # the app's license, the bundled components' notices and their license texts, which their licenses
     # require next to a binary
     install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION .)
-    install(FILES LICENSES/lodepng.txt LICENSES/qrcodegen.txt LICENSES/OFL-1.1.txt DESTINATION licenses)
+    install(FILES LICENSES/lodepng.txt LICENSES/qrcodegen.txt LICENSES/OFL-1.1.txt LICENSES/punktfunk-MIT.txt DESTINATION licenses)
     install(FILES third_party/lvgl/LICENCE.txt DESTINATION licenses RENAME lvgl.txt)
     if(CHIAKI_LIB_STAGING)
         if(EXISTS "${CHIAKI_LIB_STAGING}/licenses")
