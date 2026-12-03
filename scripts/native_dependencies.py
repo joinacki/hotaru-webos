@@ -128,6 +128,11 @@ def stage_snapshot():
         jsonc_header = (STAGE / "include/json-c/json_c_version.h").read_text()
         require(re.search(r'^\s*#\s*define\s+JSON_C_VERSION\s+"' + re.escape(jsonc["version"]) + r'"\s*$',
                           jsonc_header, re.M), "json-c staged header version mismatch")
+    event = next((c for c in staged_components() if c["name"] == "libevent"), None)
+    if event is not None:
+        event_header = (STAGE / "include/event2/event-config.h").read_text()
+        require(re.search(r'^\s*#\s*define\s+EVENT__VERSION\s+"' + re.escape(event["version"] + "-stable") + r'"\s*$',
+                          event_header, re.M), "libevent staged header version mismatch")
     return {"schema": 1, "inputs": inputs(), "archives": archives, "link_sha256": digest(STAGE / "link.txt")}
 
 
