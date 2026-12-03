@@ -55,6 +55,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Evdev node access policy regression
+        run: python3 tests/baseline/test_evdev_policy.py
+
       - name: Private configuration and diagnostic log regression
         run: python3 tests/baseline/test_private_config.py
 
