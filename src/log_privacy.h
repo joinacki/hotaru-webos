@@ -19,7 +19,7 @@ static inline bool log_contains_folded(const char *s, const char *needle) {
 static inline bool log_sensitive(const char *s) {
     const char *markers[] = {
         "access_token",   "refresh_token", "client_secret", "authorization:",   "bearer ",       "basic ",
-        "code=",          "password=",      "rp_regist_key", "rp_key",           "request body:", "response body:",
+        "code=",          "password=",     "rp_regist_key", "rp_key",           "request body:", "response body:",
         "customdata1",    "customdata2",   "session_id=",   "cookie:",          "set-cookie:",   "/oauth/token/",
         "received json:", "sending json:", "json was:",     "registration key", "account token",
     };
