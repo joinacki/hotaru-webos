@@ -26,7 +26,7 @@ void scroll_reset(void);                        /* pad lost, streaming: drop wha
 bool gamepad_try_acquire(void);
 void gamepad_tick(void);
 pad_state_t gamepad_state(void);
-const char *gamepad_name(void);                   /* the evdev device name, for the UI label */
+const char *gamepad_name(void); /* the evdev device name, for the UI label */
 bool gamepad_battery_info(pad_battery_t *battery);
 bool gamepad_battery(int *pct);                   /* the uhid node's power_supply capacity; false when it has none */
 bool gamepad_get(input_pad_t *out);               /* state for the session (chord-filtered); false when no pad */

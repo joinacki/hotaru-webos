@@ -49,16 +49,15 @@ bool pad_battery_read(const char *directory, pad_battery_t *out) {
     pad_battery_t sample = { 0 };
     for (struct dirent *e; (e = readdir(d));) {
         /* Only the known hid-sony and hid-playstation power-supply names. */
-        if (strncmp(e->d_name, "sony_controller_battery_", 24) &&
-            strncmp(e->d_name, "ps-controller-battery-", 22)) continue;
+        if (strncmp(e->d_name, "sony_controller_battery_", 24) && strncmp(e->d_name, "ps-controller-battery-", 22))
+            continue;
         if (found) { /* ambiguous: never choose another battery by directory order */
             closedir(d);
             return false;
         }
         found = true;
         char value[64];
-        if (!read_value(directory, e->d_name, "capacity", value, sizeof(value)) ||
-            !capacity(value, &sample.percent)) {
+        if (!read_value(directory, e->d_name, "capacity", value, sizeof(value)) || !capacity(value, &sample.percent)) {
             closedir(d);
             return false;
         }

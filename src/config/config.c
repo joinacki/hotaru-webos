@@ -22,7 +22,8 @@
 
 #define DEFAULT_CONFIG                                                                                                 \
     .stream = { .codec = CODEC_H265, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 15000, .hdr = false },  \
-    .input = { .rumble = true, .touchpad = true, .motion = true, .indicators = true }, .session = { .sleep_on_disconnect = false }
+    .input = { .rumble = true, .touchpad = true, .motion = true, .indicators = true },                                 \
+    .session = { .sleep_on_disconnect = false }
 
 static const config_t g_defaults = { DEFAULT_CONFIG };
 static config_t g_config = { DEFAULT_CONFIG };

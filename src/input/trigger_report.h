@@ -8,12 +8,10 @@
 
 #define TRIGGER_EFFECT_LEN 11
 #define TRIGGER_REPORT_LEN 78
-#define LED_RGB 1u
-#define LED_PLAYER 2u
+#define LED_RGB            1u
+#define LED_PLAYER         2u
 
-typedef struct {
-    uint8_t mask, rgb[3], player; /* zero-based player index, 0xff = off */
-} indicator_state_t;
+typedef struct { uint8_t mask, rgb[3], player; /* zero-based player index, 0xff = off */ } indicator_state_t;
 
 typedef struct { uint8_t left[TRIGGER_EFFECT_LEN], right[TRIGGER_EFFECT_LEN]; } trigger_effects_t;
 
