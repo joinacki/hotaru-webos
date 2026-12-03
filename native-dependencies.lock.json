@@ -31,13 +31,35 @@
     },
     {
       "name": "json-c",
-      "version": "0.17",
+      "version": "0.19",
       "license": "MIT",
-      "url": "https://github.com/json-c/json-c/archive/json-c-0.17-20230812.tar.gz",
-      "download": "json-c-0.17-20230812.tar.gz",
-      "sha256": "024d302a3aadcbf9f78735320a6d5aedf8b77876c8ac8bbb95081ca55054c7eb",
+      "url": "https://s3.amazonaws.com/json-c_releases/releases/json-c-0.19.tar.gz",
+      "download": "json-c-0.19.tar.gz",
+      "sha256": "37ad0249902e301bd9052bf712e511fcc6acff4ecaad4b5900aad9ce564e26de",
       "archives": [
         "libjson-c.a"
+      ],
+      "patches": [
+        {
+          "path": "patches/json-c/01-3aa996b5b6bd.patch",
+          "commit": "3aa996b5b6bd96c29f2c6da98da33c3fb3d13038",
+          "sha256": "87afe43a0d152aa08fa20cc79a5950c7d2fb2d0a2fb2b55c9c60b61dc2792d96"
+        },
+        {
+          "path": "patches/json-c/02-f291fa81c6f2.patch",
+          "commit": "f291fa81c6f21d925ea771a8cca597f5886309cc",
+          "sha256": "592d185ea927cdf41e0b8638b5909cff7f9ec73b7dfcde97be5c68584db320af"
+        },
+        {
+          "path": "patches/json-c/03-0c3a5a1994ed.patch",
+          "commit": "0c3a5a1994ed6b5957d2e878fc1298ce9aa09b3f",
+          "sha256": "b11ba85a5b03c0d32b0825f92acc4c1bf79dd983d91df3cbcb65113501548ed4"
+        },
+        {
+          "path": "patches/json-c/04-69be99ef8e99.patch",
+          "commit": "69be99ef8e99d811d7810bdf75864ae800a67e50",
+          "sha256": "e5ec60c9db1ed332a1e60d158c3aef434253325728449e0b76675ed15d793284"
+        }
       ]
     },
     {
