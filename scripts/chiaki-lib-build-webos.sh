@@ -139,10 +139,11 @@ cmake_dep() { # name src-dir extra-args...
 # this host; SSL_CERT_FILE / SSL_CERT_DIR override them at runtime. no-async: glibc 2.12 on ARM has only
 # failing {get,set,make}context stubs (and a link warning for each); nothing here uses async jobs.
 build_openssl() {
-    local v=3.2.1 b
+    local v b
+    v="$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value openssl version)"
     need openssl "$STAGING/lib/libcrypto.a" || return 0
     log "OpenSSL $v"
-    fetch "openssl-$v.tar.gz" 83c7329fe52c850677d75e5d0b0ca245309b97e8ecbcfdc1dfdc4ab9fac35b39 \
+    fetch "openssl-$v.tar.gz" "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value openssl sha256)" \
         "https://github.com/openssl/openssl/releases/download/openssl-$v/openssl-$v.tar.gz"
     unpack "openssl-$v.tar.gz" "openssl-$v"
     b="$(fresh_build_dir openssl)"
@@ -164,7 +165,7 @@ build_opus() {
     local v=1.4 b
     need opus "$STAGING/lib/libopus.a" || return 0
     log "Opus $v"
-    fetch "opus-$v.tar.gz" c9b32b4253be5ae63d1ff16eea06b94b5f0f2951b7a02aceef58e3a3ce49c51f \
+    fetch "opus-$v.tar.gz" "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value opus sha256)" \
         "https://downloads.xiph.org/releases/opus/opus-$v.tar.gz" \
         "https://github.com/xiph/opus/releases/download/v$v/opus-$v.tar.gz"
     unpack "opus-$v.tar.gz" "opus-$v"
@@ -183,7 +184,7 @@ build_jsonc() {
     local v=0.17 d=json-c-json-c-0.17-20230812
     need jsonc "$STAGING/lib/libjson-c.a" || return 0
     log "json-c $v"
-    fetch "json-c-$v-20230812.tar.gz" 024d302a3aadcbf9f78735320a6d5aedf8b77876c8ac8bbb95081ca55054c7eb \
+    fetch "json-c-$v-20230812.tar.gz" "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value json-c sha256)" \
         "https://github.com/json-c/json-c/archive/json-c-$v-20230812.tar.gz"
     unpack "json-c-$v-20230812.tar.gz" "$d"
     cmake_dep jsonc "$WORK/src/$d" -DBUILD_STATIC_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_APPS=OFF -DDISABLE_WERROR=ON
@@ -194,7 +195,7 @@ build_miniupnpc() {
     local v=2.2.7
     need miniupnpc "$STAGING/lib/libminiupnpc.a" || return 0
     log "miniupnpc $v"
-    fetch "miniupnpc-$v.tar.gz" b0c3a27056840fd0ec9328a5a9bac3dc5e0ec6d2e8733349cf577b0aa1e70ac1 \
+    fetch "miniupnpc-$v.tar.gz" "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value miniupnpc sha256)" \
         "https://miniupnp.tuxfamily.org/files/miniupnpc-$v.tar.gz" \
         "https://distfiles.macports.org/miniupnpc/miniupnpc-$v.tar.gz" \
         "https://mse.uk.distfiles.macports.org/miniupnpc/miniupnpc-$v.tar.gz"
@@ -209,7 +210,7 @@ build_libevent() {
     local v=2.1.12
     need libevent "$STAGING/lib/libevent.a" || return 0
     log "libevent $v"
-    fetch "libevent-$v-stable.tar.gz" 92e6de1be9ec176428fd2367677e61ceffc2ee1cb119035037a27d346b0403bb \
+    fetch "libevent-$v-stable.tar.gz" "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value libevent sha256)" \
         "https://github.com/libevent/libevent/releases/download/release-$v-stable/libevent-$v-stable.tar.gz"
     unpack "libevent-$v-stable.tar.gz" "libevent-$v-stable"
     cmake_dep libevent "$WORK/src/libevent-$v-stable" \
@@ -425,7 +426,7 @@ stage_licenses() {
         die "no license file for $name"
     }
     lic chiaki-ng "$CHIAKI_NG/COPYING"
-    lic openssl "$WORK"/src/openssl-*/LICENSE.txt
+    lic openssl "$WORK/src/openssl-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value openssl version)/LICENSE.txt"
     lic opus "$WORK"/src/opus-*/COPYING
     lic json-c "$WORK"/src/json-c-*/COPYING
     lic miniupnpc "$WORK"/src/miniupnpc-*/LICENSE
@@ -437,6 +438,12 @@ stage_licenses() {
     echo "-- licenses: $(find "$dir" -name '*.txt' | wc -l | tr -d ' ') in $dir"
 }
 
+# Refuse to reuse a pre-lock or mismatched local staging tree.
+if [ -f "$STAGING/lib/libcrypto.a" ] && ! "$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" check-stage; then
+    log "native receipt absent or changed; rebuilding all static dependencies"
+    REBUILD=1
+fi
+
 build_openssl
 build_opus
 build_jsonc
@@ -447,6 +454,7 @@ build_chiaki
 stage_chiaki
 stage_licenses
 verify
+"$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" record-stage
 
 log "done in $((SECONDS - START))s"
 echo "include: -I$STAGING/include"

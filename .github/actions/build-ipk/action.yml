@@ -50,7 +50,7 @@ runs:
       uses: actions/cache@v4
       with:
         path: out/chiaki-lib-staging
-        key: libchiaki-${{ runner.os }}-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh', 'scripts/webos-sdk.sh') }}
+        key: libchiaki-${{ runner.os }}-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh', 'scripts/webos-sdk.sh', 'scripts/native_dependencies.py', 'native-dependencies.lock.json') }}
 
     - name: Build libchiaki and its static dependencies
       if: steps.libchiaki.outputs.cache-hit != 'true'
@@ -58,6 +58,10 @@ runs:
       run: |
         command -v pkg-config >/dev/null
         scripts/chiaki-lib-build-webos.sh
+
+    - name: Verify native staging receipt (including cache hits)
+      shell: bash
+      run: python3 scripts/native_dependencies.py check-stage
 
     - name: Set the version
       shell: bash
@@ -79,6 +83,7 @@ runs:
         ipk="dist/${appid}_${VERSION}_arm.ipk"
         test -f "$ipk"
         (cd dist && shasum -a 256 "$(basename "$ipk")" > "$(basename "$ipk").sha256")
+        python3 scripts/native_dependencies.py sbom "$ipk"
         echo "ipk=$ipk" >> "$GITHUB_OUTPUT"
 
     # repo.webosbrew.org serves these: Dev Manager and the Homebrew Channel read the manifest a

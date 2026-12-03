@@ -27,7 +27,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config libjson-c-dev
 
       - name: Fetch LVGL
-        run: git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
+        run: |
+          git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
+          python3 scripts/native_dependencies.py check-lvgl
 
       - name: Format check (clang-format)
         run: |
@@ -57,7 +59,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config libjson-c-dev
 
       - name: Fetch LVGL
-        run: git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
+        run: |
+          git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
+          python3 scripts/native_dependencies.py check-lvgl
 
       - name: Isolated identity and config regression
         run: python3 tests/baseline/test_identity.py
@@ -226,10 +230,12 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
         with:
-          name: hotaru-enhanced-hardware-fix-experimental
+          name: hotaru-enhanced-m6-experimental
           path: |
             dist/com.joinacki.hotaru.enhanced_*.ipk
             dist/com.joinacki.hotaru.enhanced_*.ipk.sha256
             dist/SOURCE.txt
+            dist/native-sbom.cdx.json
+            out/chiaki-lib-staging/native-receipt.json
           if-no-files-found: error
           retention-days: 3

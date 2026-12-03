@@ -18,6 +18,7 @@ if [ ! -f "$SCRIPT_DIR/third_party/lvgl/lvgl.h" ]; then
     echo "Fetching LVGL v8.3.11..."
     git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git "$SCRIPT_DIR/third_party/lvgl"
 fi
+python3 "$SCRIPT_DIR/scripts/native_dependencies.py" check-lvgl
 
 export PATH="$TOOLCHAIN_DIR/bin:$ARES_BIN:$PATH"
 # shellcheck disable=SC1091

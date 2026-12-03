@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "scope": "static-linked-native-libraries",
+  "toolchain": {
+    "tag": "webos-d7ed7ee.6",
+    "archive_digest": "unverified"
+  },
+  "components": [
+    {
+      "name": "openssl",
+      "version": "3.5.10",
+      "license": "Apache-2.0",
+      "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+      "download": "openssl-3.5.10.tar.gz",
+      "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+      "archives": [
+        "libssl.a",
+        "libcrypto.a"
+      ]
+    },
+    {
+      "name": "opus",
+      "version": "1.4",
+      "license": "BSD-3-Clause",
+      "url": "https://downloads.xiph.org/releases/opus/opus-1.4.tar.gz",
+      "download": "opus-1.4.tar.gz",
+      "sha256": "c9b32b4253be5ae63d1ff16eea06b94b5f0f2951b7a02aceef58e3a3ce49c51f",
+      "archives": [
+        "libopus.a"
+      ]
+    },
+    {
+      "name": "json-c",
+      "version": "0.17",
+      "license": "MIT",
+      "url": "https://github.com/json-c/json-c/archive/json-c-0.17-20230812.tar.gz",
+      "download": "json-c-0.17-20230812.tar.gz",
+      "sha256": "024d302a3aadcbf9f78735320a6d5aedf8b77876c8ac8bbb95081ca55054c7eb",
+      "archives": [
+        "libjson-c.a"
+      ]
+    },
+    {
+      "name": "miniupnpc",
+      "version": "2.2.7",
+      "license": "BSD-3-Clause",
+      "url": "https://miniupnp.tuxfamily.org/files/miniupnpc-2.2.7.tar.gz",
+      "download": "miniupnpc-2.2.7.tar.gz",
+      "sha256": "b0c3a27056840fd0ec9328a5a9bac3dc5e0ec6d2e8733349cf577b0aa1e70ac1",
+      "archives": [
+        "libminiupnpc.a"
+      ]
+    },
+    {
+      "name": "libevent",
+      "version": "2.1.12",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/libevent/libevent/releases/download/release-2.1.12-stable/libevent-2.1.12-stable.tar.gz",
+      "download": "libevent-2.1.12-stable.tar.gz",
+      "sha256": "92e6de1be9ec176428fd2367677e61ceffc2ee1cb119035037a27d346b0403bb",
+      "archives": [
+        "libevent.a"
+      ]
+    },
+    {
+      "name": "chiaki-ng",
+      "version": "43728af2e639fecb8a7af1cd68c29820a40de973",
+      "license": "AGPL-3.0-only",
+      "license_note": "OpenSSL linking exception in bundled COPYING",
+      "path": "chiaki-ng",
+      "commit": "43728af2e639fecb8a7af1cd68c29820a40de973",
+      "archives": [
+        "libchiaki.a"
+      ]
+    },
+    {
+      "name": "curl",
+      "version": "8.11.1",
+      "license": "curl",
+      "path": "chiaki-ng/third-party/curl",
+      "commit": "75a2079d5c28debb2eaa848ca9430f1fe0d7844c",
+      "archives": [
+        "libcurl.a"
+      ]
+    },
+    {
+      "name": "jerasure",
+      "version": "505ccb4bc69eee8d7ea40a6089a056b99671134f",
+      "license": "BSD-3-Clause",
+      "path": "chiaki-ng/third-party/jerasure",
+      "commit": "505ccb4bc69eee8d7ea40a6089a056b99671134f",
+      "archives": [
+        "libjerasure.a"
+      ]
+    },
+    {
+      "name": "gf-complete",
+      "version": "fa54a4670a5705c84abf6c24b92b0cd479625478",
+      "license": "BSD-3-Clause",
+      "path": "chiaki-ng/third-party/gf-complete",
+      "commit": "fa54a4670a5705c84abf6c24b92b0cd479625478",
+      "archives": [
+        "libgf_complete.a"
+      ]
+    },
+    {
+      "name": "nanopb",
+      "version": "0.4.9.2",
+      "license": "Zlib",
+      "path": "chiaki-ng/third-party/nanopb",
+      "commit": "160d4f09e5fabb2b66aa2dea32d4f38ace2c4b3f",
+      "archives": [
+        "libprotobuf-nanopb.a"
+      ]
+    },
+    {
+      "name": "lvgl",
+      "version": "8.3.11",
+      "license": "MIT",
+      "path": "third_party/lvgl",
+      "commit": "74d0a816a440eea53e030c4f1af842a94f7ce3d3",
+      "archives": [
+        "liblvgl.a"
+      ]
+    }
+  ]
+}
