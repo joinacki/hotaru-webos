@@ -5,9 +5,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define MOTION_AXES 6
-#define MOTION_BATCH_MAX 32
-#define MOTION_STALE_MS 150u
+#define MOTION_AXES       6
+#define MOTION_BATCH_MAX  32
+#define MOTION_STALE_MS   150u
 #define MOTION_MAX_GAP_US 100000u
 
 typedef struct {
@@ -32,8 +32,8 @@ typedef struct {
 
 /* A sensor reset invalidates the stream but preserves configured axis ranges. */
 void motion_sensor_reset(motion_sensor_t *s);
-bool motion_sensor_configure(motion_sensor_t *s, const int32_t minimum[MOTION_AXES],
-                             const int32_t maximum[MOTION_AXES], const int32_t resolution[MOTION_AXES]);
+bool motion_sensor_configure(motion_sensor_t *s, const int32_t minimum[MOTION_AXES], const int32_t maximum[MOTION_AXES],
+                             const int32_t resolution[MOTION_AXES]);
 void motion_sensor_axis(motion_sensor_t *s, unsigned axis, int32_t value);
 void motion_sensor_timestamp(motion_sensor_t *s, uint32_t timestamp);
 void motion_sensor_dropped(motion_sensor_t *s);

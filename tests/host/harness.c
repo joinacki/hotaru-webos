@@ -392,13 +392,13 @@ static void test_persistence(void) {
     const config_host_t *r = config_host(0);
     const config_psn_t *p = config_psn_at(0);
     expect(loaded && c->stream.codec == CODEC_H264 && c->stream.height == 720 && c->stream.bitrate_kbps == 23000 &&
-               c->stream.custom && !c->input.rumble && !c->input.touchpad && !c->input.motion && c->session.sleep_on_disconnect &&
-               config_host_count() == 1 && r && !strcmp(r->nickname, h.nickname) && !strcmp(r->addr, h.addr) &&
-               r->is_ps5 && !memcmp(r->server_mac, h.server_mac, 6) && !memcmp(r->rp_regist_key, h.rp_regist_key, 16) &&
-               r->via_psn && !memcmp(r->psn_uid, h.psn_uid, 32) && !memcmp(r->rp_key, h.rp_key, 16) && p->linked &&
-               !memcmp(p->account_id, acc, 8) && !strcmp(p->online_id, "tester") &&
-               !strcmp(p->access_token, "access=token") && !strcmp(p->refresh_token, "refresh-token") &&
-               !strcmp(config_device_uid(), duid),
+               c->stream.custom && !c->input.rumble && !c->input.touchpad && !c->input.motion &&
+               c->session.sleep_on_disconnect && config_host_count() == 1 && r && !strcmp(r->nickname, h.nickname) &&
+               !strcmp(r->addr, h.addr) && r->is_ps5 && !memcmp(r->server_mac, h.server_mac, 6) &&
+               !memcmp(r->rp_regist_key, h.rp_regist_key, 16) && r->via_psn && !memcmp(r->psn_uid, h.psn_uid, 32) &&
+               !memcmp(r->rp_key, h.rp_key, 16) && p->linked && !memcmp(p->account_id, acc, 8) &&
+               !strcmp(p->online_id, "tester") && !strcmp(p->access_token, "access=token") &&
+               !strcmp(p->refresh_token, "refresh-token") && !strcmp(config_device_uid(), duid),
            "settings, consoles, PSN account and device UID survive save + load");
 
     /* bad lines, unknown keys and older builds' keys */

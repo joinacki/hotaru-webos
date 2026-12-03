@@ -16,9 +16,9 @@
 #include "../log.h"
 #include "touchpad.h"
 
-#define BIT(bits, n) (((bits)[(n) / 8] >> ((n) % 8)) & 1u)
-#define MOTION_SCAN_MS 1500u
-#define MOTION_HEALTH_MS 2000u
+#define BIT(bits, n)        (((bits)[(n) / 8] >> ((n) % 8)) & 1u)
+#define MOTION_SCAN_MS      1500u
+#define MOTION_HEALTH_MS    2000u
 #define MOTION_EVENT_BUDGET 512u
 
 static const unsigned g_axes[MOTION_AXES] = { ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ };
@@ -59,7 +59,8 @@ void motion_device_select(int pad_fd, const char *directory) {
     struct input_id id = { 0 };
     char address[19];
     if (!directory || strlen(directory) >= sizeof(g_directory) || fstat(pad_fd, &g_primary) < 0 ||
-        !identity(pad_fd, &id, address) || !touchpad_identity_match(id.bustype, id.vendor, id.product, address, address))
+        !identity(pad_fd, &id, address) ||
+        !touchpad_identity_match(id.bustype, id.vendor, id.product, address, address))
         return;
     memcpy(g_address, address, sizeof(g_address));
     snprintf(g_directory, sizeof(g_directory), "%s", directory);
@@ -88,8 +89,9 @@ static bool candidate(int fd, motion_sensor_t *sensor) {
     if (fstat(fd, &st) < 0 || same_node(&st, &g_primary) || !identity(fd, &id, address) ||
         !touchpad_identity_match(id.bustype, id.vendor, id.product, g_address, address) ||
         ioctl(fd, EVIOCGPROP(sizeof(props)), props) < 0 || !BIT(props, INPUT_PROP_ACCELEROMETER) ||
-        ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs)), abs) < 0 ||
-        ioctl(fd, EVIOCGBIT(EV_MSC, sizeof(msc)), msc) < 0 || !BIT(msc, MSC_TIMESTAMP)) return false;
+        ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs)), abs) < 0 || ioctl(fd, EVIOCGBIT(EV_MSC, sizeof(msc)), msc) < 0 ||
+        !BIT(msc, MSC_TIMESTAMP))
+        return false;
     int32_t lo[MOTION_AXES], hi[MOTION_AXES], res[MOTION_AXES];
     for (unsigned i = 0; i < MOTION_AXES; i++) {
         struct input_absinfo ai;

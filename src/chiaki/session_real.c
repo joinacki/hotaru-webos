@@ -401,9 +401,7 @@ static void session_event_cb(ChiakiEvent *event, void *user) {
             ev.rumble_left = event->rumble.left;
             ev.rumble_right = event->rumble.right;
             break;
-        case CHIAKI_EVENT_MOTION_RESET:
-            SDL_AtomicSet(&g_motion_recenter, 1);
-            return;
+        case CHIAKI_EVENT_MOTION_RESET: SDL_AtomicSet(&g_motion_recenter, 1); return;
         case CHIAKI_EVENT_TRIGGER_EFFECTS:
             ev.type = SESSION_EV_TRIGGER;
             ev.pad_epoch = dualsense_epoch();

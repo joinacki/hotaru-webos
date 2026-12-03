@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#define ALL_AXES ((1u << MOTION_AXES) - 1u)
+#define ALL_AXES   ((1u << MOTION_AXES) - 1u)
 #define DEG_TO_RAD 0.017453292519943295f
 
 void motion_sensor_reset(motion_sensor_t *s) {
@@ -12,16 +12,16 @@ void motion_sensor_reset(motion_sensor_t *s) {
     s->batch = (motion_batch_t){ 0 };
 }
 
-bool motion_sensor_configure(motion_sensor_t *s, const int32_t minimum[MOTION_AXES],
-                             const int32_t maximum[MOTION_AXES], const int32_t resolution[MOTION_AXES]) {
+bool motion_sensor_configure(motion_sensor_t *s, const int32_t minimum[MOTION_AXES], const int32_t maximum[MOTION_AXES],
+                             const int32_t resolution[MOTION_AXES]) {
     motion_sensor_reset(s);
     s->configured = false;
     for (unsigned i = 0; i < MOTION_AXES; i++) {
         /* hid-playstation reports counts/g or counts/degree/sec. Refuse unknown units
          * and implausible ranges rather than divide by zero or forward extreme values. */
         int64_t limit = (int64_t)resolution[i] * (i < 3 ? 8 : 4096);
-        if (resolution[i] <= 0 || minimum[i] >= 0 || maximum[i] <= 0 ||
-            minimum[i] < -limit || maximum[i] > limit) return false;
+        if (resolution[i] <= 0 || minimum[i] >= 0 || maximum[i] <= 0 || minimum[i] < -limit || maximum[i] > limit)
+            return false;
     }
     memcpy(s->minimum, minimum, sizeof(s->minimum));
     memcpy(s->maximum, maximum, sizeof(s->maximum));
@@ -62,8 +62,7 @@ bool motion_sensor_report(motion_sensor_t *s, uint32_t now) {
     if (s->have_frame) {
         uint32_t delta = s->timestamp - s->last_timestamp;
         if (!delta) return false;
-        if (delta > MOTION_MAX_GAP_US || now - s->last_ms > MOTION_STALE_MS ||
-            s->batch.count == MOTION_BATCH_MAX) {
+        if (delta > MOTION_MAX_GAP_US || now - s->last_ms > MOTION_STALE_MS || s->batch.count == MOTION_BATCH_MAX) {
             /* No integration over a gap, timestamp rollback or discarded batch. */
             ++s->generation;
             s->batch.count = 0;

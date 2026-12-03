@@ -12,8 +12,8 @@ void motion_fusion_reset(motion_fusion_t *f) {
 
 static bool sample_valid(const motion_sample_t *s) {
     for (unsigned i = 0; i < 3; i++)
-        if (!isfinite(s->accel[i]) || !isfinite(s->gyro[i]) || fabsf(s->accel[i]) > 8.0f ||
-            fabsf(s->gyro[i]) > 72.0f) return false;
+        if (!isfinite(s->accel[i]) || !isfinite(s->gyro[i]) || fabsf(s->accel[i]) > 8.0f || fabsf(s->gyro[i]) > 72.0f)
+            return false;
     return true;
 }
 
@@ -54,8 +54,8 @@ void motion_fusion_apply(motion_fusion_t *f, const motion_batch_t *batch, bool r
             chiaki_accel_new_zero_set_active(&f->zero, s->accel[0], s->accel[1], s->accel[2], false);
             f->recenter = false;
         }
-        chiaki_orientation_tracker_update(&f->tracker, s->gyro[0], s->gyro[1], s->gyro[2], s->accel[0],
-                                          s->accel[1], s->accel[2], &f->zero, false, s->timestamp_us);
+        chiaki_orientation_tracker_update(&f->tracker, s->gyro[0], s->gyro[1], s->gyro[2], s->accel[0], s->accel[1],
+                                          s->accel[2], &f->zero, false, s->timestamp_us);
     }
     if (!f->tracker.sample_index) return;
     chiaki_orientation_tracker_apply_to_controller_state(&f->tracker, state);

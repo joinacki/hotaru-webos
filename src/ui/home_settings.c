@@ -560,9 +560,8 @@ static void refresh_pad(void) {
     lv_label_set_text(g.rows[SET_PAD][1].caption, on && !input_pad_touches()
                                                       ? "Its touches do not reach the console on this TV"
                                                       : "Send finger positions to the console");
-    lv_label_set_text(g.rows[SET_PAD][2].caption, on && !input_pad_motion()
-                                                      ? "Motion sensors unavailable on this TV"
-                                                      : "Send gyroscope and accelerometer");
+    lv_label_set_text(g.rows[SET_PAD][2].caption, on && !input_pad_motion() ? "Motion sensors unavailable on this TV"
+                                                                            : "Send gyroscope and accelerometer");
 }
 
 static void refresh_account(void) {
