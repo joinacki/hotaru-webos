@@ -215,6 +215,7 @@ jobs:
         uses: ./.github/actions/build-ipk
         with:
           version: ${{ format('0.3.{0}', github.run_number) }}
+          clean-build: 'true'
 
       - name: Require actual Remote Play and hardware media
         shell: bash
@@ -240,6 +241,17 @@ jobs:
           echo DEVICE_INSTALL=NOT_RUN
           echo HARDWARE_ACCEPTANCE=NOT_RUN
           printf 'source_commit=%s\ncheckout_commit=%s\n' "${{ github.event.pull_request.head.sha || github.sha }}" "$(git rev-parse HEAD)" > dist/SOURCE.txt
+
+      - name: Capture clean-build A evidence
+        run: python3 scripts/compare_clean_builds.py capture dist/reproducibility.json
+
+      - name: Upload clean-build A evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: clean-arm-build-a
+          path: dist/reproducibility.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload native SBOM for same-run audit
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -267,6 +279,69 @@ jobs:
           retention-days: 3
 
 
+  tv-rebuild:
+    name: Independent clean ARM rebuild
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          submodules: true
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build identical source and version without caches
+        id: package
+        uses: ./.github/actions/build-ipk
+        with:
+          version: ${{ format('0.3.{0}', github.run_number) }}
+          clean-build: 'true'
+
+      - name: Validate independent package and capture evidence
+        shell: bash
+        env:
+          IPK: ${{ steps.package.outputs.ipk }}
+        run: |
+          python3 tests/baseline/validate_ipk.py "$IPK"
+          python3 scripts/compare_clean_builds.py capture dist/reproducibility.json
+
+      - name: Upload clean-build B evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: clean-arm-build-b
+          path: dist/reproducibility.json
+          if-no-files-found: error
+          retention-days: 7
+
+  reproducibility:
+    name: Compare independent ARM builds
+    needs: [tv, tv-rebuild]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: clean-arm-build-a
+          path: ${{ runner.temp }}/repro-a
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: clean-arm-build-b
+          path: ${{ runner.temp }}/repro-b
+      - name: Compare actual ELF, IPK and normalized payload
+        run: |
+          python3 scripts/compare_clean_builds.py compare "$RUNNER_TEMP/repro-a/reproducibility.json" "$RUNNER_TEMP/repro-b/reproducibility.json" "$RUNNER_TEMP/repro-report.json"
+      - name: Upload reproducibility report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: clean-arm-reproducibility-report
+          path: ${{ runner.temp }}/repro-report.json
+          if-no-files-found: warn
+          retention-days: 7
+
   toolchain-evidence:
     name: SDK lock and receipt tests
     runs-on: ubuntu-24.04
@@ -277,6 +352,8 @@ jobs:
           persist-credentials: false
       - name: SDK archive and receipt negative tests
         run: python3 tests/baseline/test_sdk_lock.py
+      - name: Wheel lock and reproducibility negative tests
+        run: python3 tests/baseline/test_reproducibility.py
 
   native-sbom:
     name: Native SBOM vulnerability coverage
