@@ -18,10 +18,10 @@ static inline bool log_contains_folded(const char *s, const char *needle) {
 
 static inline bool log_sensitive(const char *s) {
     const char *markers[] = {
-        "access_token", "refresh_token", "client_secret", "authorization:", "bearer ", "basic ",
-        "code=", "password=", "rp_regist_key", "rp_key", "request body:", "response body:",
-        "customdata1", "customdata2", "session_id=", "cookie:", "set-cookie:", "/oauth/token/",
-        "received json:", "sending json:", "json was:", "registration key", "account token",
+        "access_token",   "refresh_token", "client_secret", "authorization:",   "bearer ",       "basic ",
+        "code=",          "password=",      "rp_regist_key", "rp_key",           "request body:", "response body:",
+        "customdata1",    "customdata2",   "session_id=",   "cookie:",          "set-cookie:",   "/oauth/token/",
+        "received json:", "sending json:", "json was:",     "registration key", "account token",
     };
     if (!s || strchr(s, '\n') || strchr(s, '\r')) return true;
     for (size_t i = 0; i < sizeof(markers) / sizeof(markers[0]); i++)
