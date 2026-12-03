@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "release_commit_mappings": [
+    {
+      "name": "openssl",
+      "version": "3.5.10",
+      "archive_sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+      "repository": "https://github.com/openssl/openssl",
+      "tag": "openssl-3.5.10",
+      "commit": "938b2b47eb2a7c2d12fd0f23aa14b560249883ca",
+      "patch_commits": []
+    },
+    {
+      "name": "opus",
+      "version": "1.6.1",
+      "archive_sha256": "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1",
+      "repository": "https://github.com/xiph/opus",
+      "tag": "v1.6.1",
+      "commit": "22244de5a79bd1d6d623c32e72bf1954b56235be",
+      "patch_commits": []
+    },
+    {
+      "name": "json-c",
+      "version": "0.19",
+      "archive_sha256": "37ad0249902e301bd9052bf712e511fcc6acff4ecaad4b5900aad9ce564e26de",
+      "repository": "https://github.com/json-c/json-c",
+      "tag": "json-c-0.19-20260627",
+      "commit": "aa716cd8d663c976b99b0f30f102ee1d8ef63146",
+      "patch_commits": [
+        "3aa996b5b6bd96c29f2c6da98da33c3fb3d13038",
+        "f291fa81c6f21d925ea771a8cca597f5886309cc",
+        "0c3a5a1994ed6b5957d2e878fc1298ce9aa09b3f",
+        "69be99ef8e99d811d7810bdf75864ae800a67e50"
+      ]
+    },
+    {
+      "name": "miniupnpc",
+      "version": "2.3.5",
+      "archive_sha256": "b9a1e57233216c5f62572de6d628e73e910f50cdb71e9c0eb89b169ce154d256",
+      "repository": "https://github.com/miniupnp/miniupnp",
+      "tag": "miniupnpc_2_3_5",
+      "commit": "e1db7c47295d38b2b416c892779dae9afa434016",
+      "patch_commits": []
+    },
+    {
+      "name": "libevent",
+      "version": "2.1.13",
+      "archive_sha256": "f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c",
+      "repository": "https://github.com/libevent/libevent",
+      "tag": "release-2.1.13-stable",
+      "commit": "79ddfb460847999b807cba76d04e73891f29c6ee",
+      "patch_commits": []
+    },
+    {
+      "name": "curl",
+      "version": "8.23.0",
+      "archive_sha256": "8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5",
+      "repository": "https://github.com/curl/curl",
+      "tag": "curl-8_23_0",
+      "commit": "3163ec065643ba20709f190111f42c3e1fe95273",
+      "patch_commits": []
+    }
+  ],
+  "positive_control": {
+    "repository": "https://github.com/curl/curl",
+    "tag": "curl-8_3_0",
+    "commit": "6fa1d817e5b1a00d7d0c8168091877476b499317",
+    "expected_alias": "CVE-2023-38545"
+  }
+}
