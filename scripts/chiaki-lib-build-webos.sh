@@ -22,7 +22,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-$HOME/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot}"
+TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-${WEBOS_SDK:-$HOME/webos-sdk}/arm-webos-linux-gnueabi_sdk-buildroot}"
 TOOLCHAIN_FILE="$TOOLCHAIN_DIR/share/buildroot/toolchainfile.cmake"
 SYSROOT="$TOOLCHAIN_DIR/arm-webos-linux-gnueabi/sysroot"
 TARGET=arm-webos-linux-gnueabi
@@ -40,6 +40,7 @@ die() { echo "error: $*" >&2; exit 1; }
 
 # Host tools, resolved before the SDK environment puts its own bin/ first in PATH
 HOST_PYTHON="$(command -v python3)" || die "python3 not found"
+"$HOST_PYTHON" "$ROOT/scripts/sdk_lock.py" check sdk "$TOOLCHAIN_DIR"
 HOST_PKG_CONFIG="$(command -v pkg-config || echo "$TOOLCHAIN_DIR/bin/pkgconf")"
 
 # The Linux toolchain's bin/ has a perl and shasum that only run on its build machine, and
@@ -231,16 +232,36 @@ build_libevent() {
 # protoc binary nor a pip-installed nanopb (whose version could drift from the submodule) is needed.
 setup_host_tools() {
     PYENV="$WORK/pyenv"
-    if ! "$PYENV/bin/python3" -c 'import google.protobuf, grpc_tools' 2>/dev/null; then
-        log "host Python venv (protobuf, grpcio-tools)"
+    local requirements="$ROOT/host-python-requirements.txt"
+    host_python_matches() {
+        "$PYENV/bin/python3" - "$requirements" <<'PY'
+from importlib.metadata import version
+from pathlib import Path
+import sys
+for line in Path(sys.argv[1]).read_text().splitlines():
+    if not line or line.startswith("#"):
+        continue
+    name, expected = line.split("==")
+    if version(name) != expected:
+        raise SystemExit("host Python dependency mismatch: " + name)
+import google.protobuf, grpc_tools
+PY
+    }
+    if ! host_python_matches >/dev/null 2>&1; then
+        log "host Python venv (exact generator dependency versions)"
         rm -rf "$PYENV"
         "$HOST_PYTHON" -m venv "$PYENV"
-        "$PYENV/bin/pip" install -q --disable-pip-version-check --report "$WORK/host-python-install.json" protobuf grpcio-tools
+        "$PYENV/bin/pip" --isolated install -q --disable-pip-version-check \
+            --index-url https://pypi.org/simple --only-binary=:all: --no-deps \
+            --report "$WORK/host-python-install.json" -r "$requirements"
     fi
+    host_python_matches
     "$PYENV/bin/pip" check
     "$PYENV/bin/python3" --version
     "$PYENV/bin/pip" freeze --all
-    "$PYENV/bin/python3" -m grpc_tools.protoc --version
+    [ "$("$PYENV/bin/python3" -m grpc_tools.protoc --version)" = "libprotoc 35.1" ] || die "protoc version mismatch"
+    echo "HOST_PROTOC_VERSION=35.1"
+    echo "HOST_PYTHON_DEPENDENCIES=PASS"
     # nanopb's generator/protoc wrapper runs through `env python3`, so the venv must come first
     export PATH="$PYENV/bin:$PATH"
     # keep nanopb from writing its nanopb_pb2.py or __pycache__ into the submodule
