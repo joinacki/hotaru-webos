@@ -45,6 +45,11 @@ def lock():
             require(re.fullmatch(r"[a-f0-9]{64}", c["sha256"]), "invalid source hash")
         else:
             require(re.fullmatch(r"[a-f0-9]{40}", c["commit"]), "invalid source commit")
+        for patch in c.get("patches", []):
+            require(re.fullmatch(r"patches/[A-Za-z0-9_./-]+[.]patch", patch["path"])
+                    and ".." not in Path(patch["path"]).parts, "invalid patch path")
+            require(re.fullmatch(r"[a-f0-9]{64}", patch["sha256"]), "invalid patch hash")
+            require(re.fullmatch(r"[a-f0-9]{40}", patch["commit"]), "invalid patch commit")
         for a in c["archives"]:
             require(re.fullmatch(r"lib[A-Za-z0-9_.-]+[.]a", a), "invalid archive name")
     return obj
@@ -65,9 +70,29 @@ def staged_components():
     return [c for c in lock()["components"] if c["name"] != "lvgl"]
 
 
+def patch_paths(component):
+    paths = []
+    for p in component.get("patches", []):
+        path = ROOT / p["path"]
+        require(digest(path) == p["sha256"], component["name"] + ": patch checksum mismatch")
+        paths.append(path)
+    return paths
+
+
+def apply_patches(name, source):
+    component = next(c for c in lock()["components"] if c["name"] == name)
+    for path in patch_paths(component):
+        subprocess.run(["patch", "-p1", "-F", "0", "-f", "-i", str(path.resolve())],
+                       cwd=source, check=True)
+    print("NATIVE_PATCHES=" + name + ":PASS")
+
+
 def inputs():
-    return {p: digest(ROOT / p) for p in ("native-dependencies.lock.json", "scripts/native_dependencies.py",
-                                          "scripts/chiaki-lib-build-webos.sh", "scripts/webos-sdk.sh")}
+    paths = [ROOT / p for p in ("native-dependencies.lock.json", "scripts/native_dependencies.py",
+                               "scripts/chiaki-lib-build-webos.sh", "scripts/webos-sdk.sh")]
+    for c in staged_components():
+        paths.extend(patch_paths(c))
+    return {str(p.relative_to(ROOT)): digest(p) for p in paths}
 
 
 def check_link_list():
@@ -98,6 +123,11 @@ def stage_snapshot():
         curl_header = (STAGE / "include/curl/curlver.h").read_text()
         require(re.search(r'^\s*#\s*define\s+LIBCURL_VERSION\s+"' + re.escape(curl["version"]) + r'"\s*$',
                           curl_header, re.M), "curl staged header version mismatch")
+    jsonc = next((c for c in staged_components() if c["name"] == "json-c"), None)
+    if jsonc is not None:
+        jsonc_header = (STAGE / "include/json-c/json_c_version.h").read_text()
+        require(re.search(r'^\s*#\s*define\s+JSON_C_VERSION\s+"' + re.escape(jsonc["version"]) + r'"\s*$',
+                          jsonc_header, re.M), "json-c staged header version mismatch")
     return {"schema": 1, "inputs": inputs(), "archives": archives, "link_sha256": digest(STAGE / "link.txt")}
 
 
@@ -152,6 +182,8 @@ def sbom(ipk):
         else:
             props += [{"name": "hotaru:source:sha256", "value": c["sha256"]},
                       {"name": "hotaru:source:url", "value": c["url"]}]
+        for p in c.get("patches", []):
+            props.append({"name": "hotaru:patch:" + p["commit"] + ":sha256", "value": p["sha256"]})
         if "license_note" in c:
             props.append({"name": "hotaru:license:note", "value": c["license_note"]})
         components.append({"type": "library", "bom-ref": "native:" + name, "name": name, "version": version,
@@ -172,12 +204,14 @@ def sbom(ipk):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["value", "record-stage", "check-stage", "check-lvgl", "sbom"])
+    parser.add_argument("command", choices=["value", "record-stage", "check-stage", "check-lvgl", "sbom", "apply-patches"])
     parser.add_argument("args", nargs="*")
     args = parser.parse_args()
     if args.command == "value":
         name, field = args.args
         print(next(c[field] for c in lock()["components"] if c["name"] == name))
+    elif args.command == "apply-patches":
+        apply_patches(args.args[0], Path(args.args[1]))
     elif args.command == "record-stage":
         record_stage()
     elif args.command == "check-stage":
