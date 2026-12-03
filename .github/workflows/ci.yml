@@ -63,6 +63,9 @@ jobs:
           git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
           python3 scripts/native_dependencies.py check-lvgl
 
+      - name: Native receipt and SBOM negative tests
+        run: python3 tests/baseline/test_native_dependencies.py
+
       - name: Isolated identity and config regression
         run: python3 tests/baseline/test_identity.py
 

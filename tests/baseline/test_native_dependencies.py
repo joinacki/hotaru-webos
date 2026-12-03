@@ -1,0 +1,102 @@
+"""Negative tests for the native lock, cache receipt and final linker inventory."""
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("native_dependencies", ROOT / "scripts/native_dependencies.py")
+native = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(native)
+
+
+class NativeInventory(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        stage, build = root / "out/chiaki-lib-staging", root / "out/build"
+        downloads = root / "out/chiaki-lib-build/downloads"
+        for p in (stage / "lib", stage / "include/openssl", build / "CMakeFiles/hotaru.dir",
+                  build / "third_party/lvgl", downloads, root / "scripts"):
+            p.mkdir(parents=True)
+        for p in ("native_dependencies.py", "chiaki-lib-build-webos.sh", "webos-sdk.sh"):
+            (root / "scripts" / p).write_text(p)
+        lock = {"schema": 1, "components": [
+            {"name": "openssl", "version": "3.5.10", "license": "Apache-2.0",
+             "url": "https://example.invalid/openssl.tar.gz", "download": "openssl.tar.gz",
+             "sha256": hashlib.sha256(b"source").hexdigest(), "archives": ["libssl.a", "libcrypto.a"]},
+            {"name": "lvgl", "version": "8.3.11", "license": "MIT", "path": "third_party/lvgl",
+             "commit": "a" * 40, "archives": ["liblvgl.a"]}]}
+        (root / "native-dependencies.lock.json").write_text(json.dumps(lock))
+        (downloads / "openssl.tar.gz").write_bytes(b"source")
+        for a in ("libssl.a", "libcrypto.a"):
+            (stage / "lib" / a).write_bytes(b"!<arch>\nexample")
+        (stage / "include/openssl/opensslv.h").write_text(
+            "# define OPENSSL_VERSION_MAJOR 3\n# define OPENSSL_VERSION_MINOR 5\n# define OPENSSL_VERSION_PATCH 10\n")
+        (stage / "link.txt").write_text("@STAGING@/lib/libssl.a @STAGING@/lib/libcrypto.a -lm")
+        (build / "third_party/lvgl/liblvgl.a").write_bytes(b"!<arch>\nlvgl")
+        (build / "hotaru-enhanced").write_bytes(b"binary")
+        (root / "appinfo.json").write_text('{"id":"com.joinacki.hotaru.enhanced","version":"0.3.99"}')
+        self.link = build / "CMakeFiles/hotaru.dir/link.txt"
+        self.link.write_text(f"cc {stage}/lib/libssl.a {stage}/lib/libcrypto.a third_party/lvgl/liblvgl.a -lm")
+        self.ipk = root / "dist.ipk"
+        self.ipk.write_bytes(b"ipk")
+        self.root, self.stage, self.downloads = root, stage, downloads
+        p = patch.multiple(native, ROOT=root, LOCK_PATH=root / "native-dependencies.lock.json", STAGE=stage,
+                           DOWNLOADS=downloads, BUILD=build, RECEIPT=stage / "native-receipt.json")
+        p.start()
+        self.addCleanup(p.stop)
+        g = patch.object(native, "git", side_effect=lambda path, *args: "a" * 40 if args[0] == "rev-parse" else "")
+        g.start()
+        self.addCleanup(g.stop)
+
+    def test_inventory(self):
+        native.record_stage()
+        native.sbom(self.ipk)
+        b = json.loads((self.root / "dist/native-sbom.cdx.json").read_text())
+        self.assertEqual(len(b["components"]), 2)
+        self.assertEqual(b["metadata"]["component"]["version"], "0.3.99")
+        self.assertEqual(b["metadata"]["properties"][0]["value"], native.digest(self.ipk))
+
+    def test_modified_archive(self):
+        native.record_stage()
+        (self.stage / "lib/libssl.a").write_bytes(b"changed archive")
+        with self.assertRaisesRegex(ValueError, "receipt mismatch"):
+            native.check_stage()
+
+    def test_modified_lock(self):
+        native.record_stage()
+        native.LOCK_PATH.write_text(native.LOCK_PATH.read_text() + "\n")
+        with self.assertRaisesRegex(ValueError, "receipt mismatch"):
+            native.check_stage()
+
+    def test_bad_source_hash(self):
+        (self.downloads / "openssl.tar.gz").write_bytes(b"wrong")
+        with self.assertRaisesRegex(ValueError, "source checksum"):
+            native.record_stage()
+
+    def test_wrong_header(self):
+        header = self.stage / "include/openssl/opensslv.h"
+        header.write_text(header.read_text().replace("PATCH 10", "PATCH 9"))
+        with self.assertRaisesRegex(ValueError, "header version mismatch"):
+            native.record_stage()
+
+    def test_unknown_link_archive(self):
+        native.record_stage()
+        self.link.write_text(self.link.read_text() + " libunexpected.a")
+        with self.assertRaisesRegex(ValueError, "final link archives"):
+            native.sbom(self.ipk)
+
+    def test_wrong_lvgl_commit(self):
+        native.record_stage()
+        with patch.object(native, "git", return_value="b" * 40):
+            with self.assertRaisesRegex(ValueError, "unexpected source commit"):
+                native.sbom(self.ipk)
+
+
+if __name__ == "__main__":
+    unittest.main()
