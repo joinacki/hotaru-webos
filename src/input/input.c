@@ -73,6 +73,7 @@ const char *input_pad_title(void) {
     }
 }
 bool input_pad_battery(int *pct) { return gamepad_battery(pct); }
+bool input_pad_battery_info(pad_battery_t *battery) { return gamepad_battery_info(battery); }
 
 void input_set_streaming(bool on) {
     if (g_in.streaming == on) return;

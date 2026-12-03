@@ -543,12 +543,13 @@ static void refresh_pad(void) {
                                                        : "Not found: pair it with the TV");
     lv_obj_set_style_text_color(g.pad_state, C(st == PAD_ONLINE ? COL_OK : st == PAD_OFFLINE ? COL_ERR : COL_MUTED), 0);
     /* its battery, when the pad reports one (a DualShock 4 or 3 does, a DualSense on webOS 6 does not) */
-    int pct = 0;
-    if (st == PAD_ONLINE && input_pad_battery(&pct)) {
+    pad_battery_t battery;
+    if (st == PAD_ONLINE && input_pad_battery_info(&battery)) {
+        int pct = battery.percent;
         uint32_t col = pct <= BATT_CRIT ? COL_ERR : pct <= BATT_LOW ? COL_WARN : COL_OK;
         lv_obj_set_style_bg_color(g.pad_batt_fill, C(col), 0);
         lv_obj_set_width(g.pad_batt_fill, PAD_BATT_W * pct / 100);
-        lv_label_set_text_fmt(g.pad_batt_pct, "%d%%", pct);
+        lv_label_set_text_fmt(g.pad_batt_pct, "%d%%%s", pct, pad_battery_suffix(battery.status));
         lv_obj_clear_flag(g.pad_batt, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(g.pad_batt, LV_OBJ_FLAG_HIDDEN);

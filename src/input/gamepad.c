@@ -398,27 +398,27 @@ static void probe_event(int type, int code, int mapped, int value) {
  * the power_supply is two levels up. A DualSense on webOS 6 is only hid-generic, which registers no
  * battery: no node, no reading. See docs/pad-battery-observed.txt and
  * docs/dualsense-map-linux-observed.txt. */
-bool gamepad_battery(int *pct) {
-    if (g_pad_fd < 0 || !pct) return false;
+static bool gamepad_healthy(void);
+
+bool gamepad_battery_info(pad_battery_t *battery) {
+    if (!battery) return false;
+    *battery = (pad_battery_t){ 0 };
+    if (g_pad_fd < 0 || !gamepad_healthy()) return false;
     const char *node = strrchr(g_pad_path, '/');
     if (!node || !node[1]) return false;
-    char dir[400], path[512];
-    snprintf(dir, sizeof(dir), SYS_INPUT_DIR "/%s/device/../../power_supply", node + 1);
-    DIR *d = opendir(dir);
-    if (!d) return false;
-    bool ok = false;
-    for (struct dirent *e; !ok && (e = readdir(d));) {
-        if (e->d_name[0] == '.') continue;
-        snprintf(path, sizeof(path), "%s/%s/capacity", dir, e->d_name);
-        FILE *f = fopen(path, "r");
-        if (!f) continue;
-        int v = -1;
-        ok = fscanf(f, "%d", &v) == 1 && v >= 0 && v <= 100;
-        if (ok) *pct = v;
-        fclose(f);
-    }
-    closedir(d);
-    return ok;
+    char dir[400];
+    int n = snprintf(dir, sizeof(dir), SYS_INPUT_DIR "/%s/device/../../power_supply", node + 1);
+    pad_battery_t sample;
+    if (n < 0 || (size_t)n >= sizeof(dir) || !pad_battery_read(dir, &sample) || !gamepad_healthy()) return false;
+    *battery = sample;
+    return true;
+}
+
+bool gamepad_battery(int *pct) {
+    pad_battery_t battery;
+    if (!pct || !gamepad_battery_info(&battery)) return false;
+    *pct = battery.percent;
+    return true;
 }
 
 bool gamepad_try_acquire(void) {

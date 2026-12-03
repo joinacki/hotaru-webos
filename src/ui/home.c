@@ -547,9 +547,10 @@ static void cards_refresh(void) {
     else lv_label_set_text(g.card_val[CARD_SMOOTH], "Off");
     pad_state_t st = input_pad_state();
     lv_label_set_text(g.card_val[CARD_PAD], st == PAD_ONLINE ? input_pad_title() : "No controller");
-    int pct = 0;
-    if (st == PAD_ONLINE && input_pad_battery(&pct)) {
-        lv_label_set_text_fmt(g.card_pad_batt, "Battery %d%%", pct);
+    pad_battery_t battery;
+    if (st == PAD_ONLINE && input_pad_battery_info(&battery)) {
+        int pct = battery.percent;
+        lv_label_set_text_fmt(g.card_pad_batt, "Battery %d%%%s", pct, pad_battery_suffix(battery.status));
         uint32_t col = pct <= BATT_CRIT ? COL_ERR : pct <= BATT_LOW ? COL_WARN : COL_MUTED;
         lv_obj_set_style_text_color(g.card_pad_batt, C(col), 0);
         lv_obj_clear_flag(g.card_pad_batt, LV_OBJ_FLAG_HIDDEN);

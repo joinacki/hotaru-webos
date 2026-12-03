@@ -62,7 +62,7 @@ jobs:
       - name: Isolated identity and config regression
         run: python3 tests/baseline/test_identity.py
 
-      - name: DualSense trigger and haptics transport tests
+      - name: DualSense trigger, haptics and indicator transport tests
         run: python3 tests/baseline/test_triggers.py
 
       - name: Touchpad sibling and two-contact protocol tests
@@ -73,6 +73,9 @@ jobs:
           git submodule update --init chiaki-ng
           test "$(git -C chiaki-ng rev-parse HEAD)" = 43728af2e639fecb8a7af1cd68c29820a40de973
           python3 tests/baseline/test_motion.py
+
+      - name: Controller battery parser and ownership tests
+        run: python3 tests/baseline/test_battery.py
 
       - name: Host tests
         run: tests/host/run.sh
@@ -137,7 +140,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
         with:
-          name: hotaru-enhanced-m4-experimental
+          name: hotaru-enhanced-m5-experimental
           path: |
             dist/com.joinacki.hotaru.enhanced_*.ipk
             dist/com.joinacki.hotaru.enhanced_*.ipk.sha256

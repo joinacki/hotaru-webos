@@ -28,6 +28,7 @@
 
 #include "touchpad.h"
 #include "motion_sensor.h"
+#include "battery.h"
 
 typedef enum { PAD_NONE, PAD_ONLINE, PAD_OFFLINE } pad_state_t;
 
@@ -101,6 +102,7 @@ const char *input_pad_title(void); /* "DualShock 4", "DualShock 3" or "DualSense
  * does (hid-sony publishes it in sysfs); a DualSense there is hid-generic and has no battery node.
  * webOS 11's hid-playstation publishes the DualSense's too. */
 bool input_pad_battery(int *pct);
+bool input_pad_battery_info(pad_battery_t *battery);
 bool input_pad_rumbles(void); /* the attached controller can rumble on this TV (on webOS 6 a DualSense cannot) */
 /* Coordinates available on the main pad node or the matched Bluetooth sibling. */
 bool input_pad_touches(void);

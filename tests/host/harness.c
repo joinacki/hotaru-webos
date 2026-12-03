@@ -367,6 +367,7 @@ static void test_persistence(void) {
     c->input.rumble = false;
     c->input.touchpad = false;
     c->input.motion = false;
+    c->input.indicators = false;
     c->session.sleep_on_disconnect = true;
     config_host_t h = { .nickname = "Round \\ trip\nPS5",
                         .addr = "10.0.0.7",
@@ -392,7 +393,7 @@ static void test_persistence(void) {
     const config_host_t *r = config_host(0);
     const config_psn_t *p = config_psn_at(0);
     expect(loaded && c->stream.codec == CODEC_H264 && c->stream.height == 720 && c->stream.bitrate_kbps == 23000 &&
-               c->stream.custom && !c->input.rumble && !c->input.touchpad && !c->input.motion &&
+               c->stream.custom && !c->input.rumble && !c->input.touchpad && !c->input.motion && !c->input.indicators &&
                c->session.sleep_on_disconnect && config_host_count() == 1 && r && !strcmp(r->nickname, h.nickname) &&
                !strcmp(r->addr, h.addr) && r->is_ps5 && !memcmp(r->server_mac, h.server_mac, 6) &&
                !memcmp(r->rp_regist_key, h.rp_regist_key, 16) && r->via_psn && !memcmp(r->psn_uid, h.psn_uid, 32) &&
@@ -404,14 +405,14 @@ static void test_persistence(void) {
     /* bad lines, unknown keys and older builds' keys */
     static const char junk[] = "garbage \x01\x02 no equals sign\nstream.bitrate_kbps=lots\nstream.fps=45\n"
                                "host.99.addr=10.0.0.9\nhost.0.server_mac=zz\ninput.cursor_speed=120\n"
-                               "input.touchpad=0\ninput.motion=0\n";
+                               "input.touchpad=0\ninput.motion=0\ninput.indicators=0\n";
     FILE *f = fopen(config_path(), "w");
     fputs(junk, f);
     for (int i = 0; i < 3000; i++) fputc('x', f); /* a line longer than any valid one */
     fputs("\ninput.touch=0\n", f);
     fclose(f);
     expect(config_load() && c->stream.bitrate_kbps == 15000 && c->stream.fps == 60 && config_host_count() == 0 &&
-               !c->input.touchpad && !c->input.motion && !c->session.sleep_on_disconnect,
+               !c->input.touchpad && !c->input.motion && !c->input.indicators && !c->session.sleep_on_disconnect,
            "a corrupt file: bad lines and unknown keys are skipped, good ones kept, the rest defaults");
     unlink(config_path());
     config_load();
