@@ -130,7 +130,7 @@ On Linux ARM64 (the CI build host), or macOS with Apple silicon using the option
 ```bash
 git clone --recursive https://github.com/joinacki/hotaru-webos.git && cd hotaru-webos
 # For development, check out the reviewed candidate branch/commit before building.
-scripts/webos-sdk.sh                 # webosbrew's toolchain and ares-cli-rs into ~/webos-sdk
+scripts/webos-sdk.sh                 # checksum-pinned webosbrew toolchain and ares-cli-rs into ~/webos-sdk
 scripts/chiaki-lib-build-webos.sh    # libchiaki and its static dependencies (once)
 ./build.sh                           # dist/com.joinacki.hotaru.enhanced_<version>_arm.ipk
 ```
@@ -223,3 +223,9 @@ This project is licensed under the [GNU Affero General Public License v3.0](LICE
 link OpenSSL, the same terms as chiaki-ng, whose libchiaki it links. Every release is built from its tag in this
 repository, which is where its source is. The components it bundles and their licenses are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+### Existing webOS SDK installations
+
+M6 verifies SDK and ares release archive SHA256 before extraction and records a local installed-tree receipt. Existing unverified SDK directories are deliberately not adopted or deleted. To keep an older installation, set `WEBOS_SDK` to a new directory, e.g. `export WEBOS_SDK="$HOME/webos-sdk-hotaru-m6"`, then run `scripts/webos-sdk.sh` and build using the same environment. `TOOLCHAIN_DIR` / `ARES_BIN` overrides must point to receipt-verified trees. A receipt is a local consistency record, not a signed attestation.
+
+The native code generator now requires CPython 3.12 (`python3.12` on PATH, e.g. `brew install python@3.12` on Apple silicon). Only SHA256-pinned Linux ARM64 or macOS universal2 wheels are accepted. CI uses independent cache-free ARM builds for reproducibility measurement; macOS execution remains unverified.
