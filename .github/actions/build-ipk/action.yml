@@ -8,6 +8,10 @@ inputs:
   version:
     description: The app version, three numbers (written into appinfo.json for this build)
     required: true
+  clean-build:
+    description: Disable all SDK and native staging caches for independent clean acceptance
+    required: false
+    default: 'false'
 
 outputs:
   ipk:
@@ -20,6 +24,13 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Establish deterministic build environment
+      shell: bash
+      run: |
+        echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
+        echo "TZ=UTC" >> "$GITHUB_ENV"
+        echo "LC_ALL=C" >> "$GITHUB_ENV"
+
     - name: Install Linux build prerequisites
       if: runner.os == 'Linux'
       shell: bash
@@ -28,6 +39,7 @@ runs:
         sudo apt-get install -y build-essential cmake pkg-config python3-venv perl rsync curl bzip2 unzip jq libdigest-sha-perl
 
     - name: Cache the webOS SDK
+      if: inputs.clean-build != 'true'
       uses: actions/cache@v4
       with:
         path: ~/webos-sdk
@@ -46,11 +58,12 @@ runs:
         echo "sha=$(git rev-parse HEAD:chiaki-ng)" >> "$GITHUB_OUTPUT"
 
     - name: Cache libchiaki
+      if: inputs.clean-build != 'true'
       id: libchiaki
       uses: actions/cache@v4
       with:
         path: out/chiaki-lib-staging
-        key: libchiaki-${{ runner.os }}-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh', 'scripts/webos-sdk.sh', 'scripts/native_dependencies.py', 'native-dependencies.lock.json', 'patches/json-c/*.patch', 'sdk-lock.json', 'scripts/sdk_lock.py', 'host-python-requirements.txt') }}
+        key: libchiaki-${{ runner.os }}-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh', 'scripts/webos-sdk.sh', 'scripts/native_dependencies.py', 'native-dependencies.lock.json', 'patches/json-c/*.patch', 'sdk-lock.json', 'scripts/sdk_lock.py', 'host-python-requirements.txt', 'scripts/host_python_lock.py') }}
 
     - name: Build libchiaki and its static dependencies
       if: steps.libchiaki.outputs.cache-hit != 'true'
