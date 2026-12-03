@@ -24,7 +24,7 @@ class NativeInventory(unittest.TestCase):
                   build / "third_party/lvgl", stage / "include/curl", stage / "include/json-c", stage / "include/event2",
                   stage / "lib/pkgconfig", stage / "include/miniupnpc", downloads, root / "scripts", root / "patches"):
             p.mkdir(parents=True)
-        for p in ("native_dependencies.py", "chiaki-lib-build-webos.sh", "webos-sdk.sh", "sdk_lock.py", "host_python_lock.py"):
+        for p in ("native_dependencies.py", "chiaki-lib-build-webos.sh", "webos-sdk.sh", "sdk_lock.py", "host_python_lock.py", "reproducible_archives.py"):
             (root / "scripts" / p).write_text(p)
         for p in ("sdk-lock.json", "host-python-requirements.txt"):
             (root / p).write_text(p)
