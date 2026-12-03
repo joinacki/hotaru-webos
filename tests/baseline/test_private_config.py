@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory() as tmp:
     invoke(good, "save")
     assert victim.read_bytes() == b"untouched"
     assert not list(good.glob(".hotaru-save-*"))
-    for kind in ("symlink", "hardlink", "fifo", "writable"):
+    for kind in ("symlink", "hardlink", "fifo", "writable", "oversized"):
         directory = root / kind
         directory.mkdir(mode=0o700)
         path = directory / filename
@@ -95,6 +95,9 @@ with tempfile.TemporaryDirectory() as tmp:
             os.link(victim, path)
         elif kind == "fifo":
             os.mkfifo(path, 0o600)
+        elif kind == "oversized":
+            path.write_bytes(b"x" * (129 * 1024))
+            path.chmod(0o600)
         else:
             path.write_bytes(b"untouched")
             path.chmod(0o666)
