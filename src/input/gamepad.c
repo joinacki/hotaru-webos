@@ -456,6 +456,12 @@ bool gamepad_try_acquire(void) {
                 fd = rw;
                 writable = true;
             }
+#ifdef HOTARU_TEST_EVDEV_FIFO
+            /* The harness emulates FF ioctls on a read-only FIFO. Never open
+             * a writer here: doing so would hide the simulated unplug EOF. */
+            struct stat mock;
+            if (fstat(fd, &mock) == 0 && S_ISFIFO(mock.st_mode)) writable = true;
+#endif
         }
         unsigned char keys[(KEY_CNT + 7) / 8] = { 0 };
         bool std = ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 && GETBIT(keys, BTN_THUMBR) &&
