@@ -22,6 +22,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" show -s --format=%ct HEAD)}"
+umask 022
 TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-${WEBOS_SDK:-$HOME/webos-sdk}/arm-webos-linux-gnueabi_sdk-buildroot}"
 TOOLCHAIN_FILE="$TOOLCHAIN_DIR/share/buildroot/toolchainfile.cmake"
 SYSROOT="$TOOLCHAIN_DIR/arm-webos-linux-gnueabi/sysroot"
@@ -484,6 +486,10 @@ setup_host_tools
 build_chiaki
 stage_chiaki
 stage_licenses
+# Canonicalize envelope metadata of the exact static archives before verification/linking.
+archives=()
+for a in "${LINK_ARCHIVES[@]}"; do archives+=("$STAGING/lib/$a"); done
+"$HOST_PYTHON" "$ROOT/scripts/reproducible_archives.py" static "${archives[@]}"
 verify
 "$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" record-stage
 
