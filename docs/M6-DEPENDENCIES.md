@@ -28,3 +28,9 @@ Sources: https://github.com/json-c/json-c/wiki ; https://www.mail-archive.com/pt
 Update only libevent 2.1.12 to 2.1.13-stable (2026-07-01), not the 2.2 alpha series. The upstream stable security release fixes eight CVEs across evbuffer/bufferevent, evtag/evrpc, evhttp and evdns; applicability to Hotaru's linked call paths is not established by this version bump. Pin the official release archive SHA256 (matches Buildroot and Debian security source metadata), with no independent signature verification. Preserve static archive, disabled TLS backends and disabled target tests/samples/benchmarks. Validate staged version header and source hash, and test the actual release static archive on host with loopback UDP read and timer event dispatch and header/runtime version equality. Hardware PSN hole-punching/Remote Play regression is still required. No merge or release.
 
 Sources: https://github.com/libevent/libevent/releases/tag/release-2.1.13-stable ; https://lists.buildroot.org/pipermail/buildroot/2026-July/805974.html ; https://tracker.debian.org/news/1796726/accepted-libevent-2113-stable-1deb13u1-source-into-stable-security/
+
+## Round 5 — Opus 1.6.1
+
+Use the official Xiph release archive and published SHA256. Keep static/PIC build, explicitly disable optional DRED, deep PLC, OSCE and OSCE training data; preserve ordinary Opus codec and existing sample-rate/channel semantics. Check staged pkg-config version, source checksum, and static host codec round-trip (48 kHz stereo, 20 ms frames, packet loss concealment and recovery). No independent signature verification; TV audio performance and latency remain hardware gates. No merge or release.
+
+Source: https://opus-codec.org/news/
