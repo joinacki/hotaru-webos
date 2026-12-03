@@ -51,9 +51,7 @@ static void probe_sdl_event(const SDL_Event *e) {
     if (!log_probe_on()) return;
     switch (e->type) {
         case SDL_KEYDOWN:
-        case SDL_KEYUP:
-            log_probe("sdl: keyboard event (content omitted)");
-            break;
+        case SDL_KEYUP: log_probe("sdl: keyboard event (content omitted)"); break;
         case SDL_TEXTINPUT:
         case SDL_TEXTEDITING: log_probe("sdl: text event (content omitted)"); break;
         case SDL_MOUSEMOTION:
