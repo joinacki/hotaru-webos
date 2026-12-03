@@ -46,6 +46,7 @@
 
 #include "../config/config.h"
 #include "../input/trigger_report.h"
+#include "../input/touchpad.h"
 
 /* an OAuth authorization code (or the redirect URL around it) is long: chiaki-ng keeps no limit either */
 #define SESSION_PSN_CODE_MAX 1024
@@ -95,7 +96,9 @@ typedef struct {
     uint8_t l2, r2;   /* 0..255 (ABS_RX/ABS_RY on this TV) */
     int16_t left_x, left_y, right_x, right_y;
     bool touch_down;
-    uint16_t touch_x, touch_y; /* DS4 touchpad, ABS_MT_POSITION_X/Y */
+    uint16_t touch_x, touch_y; /* first active contact, retained for diagnostics */
+    touch_contact_t touches[TOUCH_CONTACTS];
+    bool touch_normalized;
 } session_pad_t;
 
 bool session_available(void); /* true when the real libchiaki backend is linked */

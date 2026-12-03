@@ -90,6 +90,7 @@ static ChiakiSession g_session;
 static bool g_session_active;
 static config_host_t g_host;
 static session_pad_t g_last_pad; /* last pad state, for tests/diagnostics */
+static touch_wire_t g_touch_wire;
 static session_event_t g_sessq[EV_QUEUE];
 static unsigned g_sess_head, g_sess_tail;
 static session_event_t g_trigger_latest;
@@ -729,6 +730,7 @@ static bool session_start_psn(const config_host_t *host, const stream_settings_t
 bool session_start(const config_host_t *host, const stream_settings_t *stream) {
     lib_init();
     if (g_session_active || g_psn_connect_active || !host || !stream) return false;
+    memset(&g_touch_wire, 0, sizeof(g_touch_wire));
     bool enable_dualsense = host->is_ps5 && dualsense_ready();
     if (g_lock) SDL_LockMutex(g_lock);
     g_trigger_pending = false;
@@ -915,12 +917,15 @@ void session_set_pad(const session_pad_t *pad) {
     st.left_y = pad->left_y;
     st.right_x = pad->right_x;
     st.right_y = pad->right_y;
-    if (pad->touch_down) {
-        st.touches[0].x = pad->touch_x;
-        st.touches[0].y = pad->touch_y;
-        st.touches[0].id = 0;
-        st.touch_id_next = 1;
+    touch_wire_update(&g_touch_wire, pad->touches, pad->touch_normalized, g_host.is_ps5);
+    for (unsigned i = 0; i < TOUCH_CONTACTS; i++) {
+        const touch_wire_contact_t *touch = &g_touch_wire.contacts[i];
+        if (!touch->active) continue;
+        st.touches[i].x = touch->x;
+        st.touches[i].y = touch->y;
+        st.touches[i].id = (int8_t)touch->id;
     }
+    st.touch_id_next = g_touch_wire.next_id;
     chiaki_session_set_controller_state(&g_session, &st);
 }
 

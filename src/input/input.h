@@ -26,6 +26,8 @@
 #include <SDL.h>
 #include <lvgl.h>
 
+#include "touchpad.h"
+
 typedef enum { PAD_NONE, PAD_ONLINE, PAD_OFFLINE } pad_state_t;
 
 /* the controllers the map knows; the UI names the pad and its menu chord from it */
@@ -60,7 +62,9 @@ typedef struct {
     uint8_t l2, r2;
     int16_t left_x, left_y, right_x, right_y;
     bool touch_down;
-    uint16_t touch_x, touch_y;
+    uint16_t touch_x, touch_y; /* first active contact, retained for diagnostics */
+    touch_contact_t touches[TOUCH_CONTACTS];
+    bool touch_normalized;
 } input_pad_t;
 
 #define PAD_CHORD_MS 100 /* how late Share/Options reach the console while streaming */
@@ -96,8 +100,7 @@ const char *input_pad_title(void); /* "DualShock 4", "DualShock 3" or "DualSense
  * webOS 11's hid-playstation publishes the DualSense's too. */
 bool input_pad_battery(int *pct);
 bool input_pad_rumbles(void); /* the attached controller can rumble on this TV (on webOS 6 a DualSense cannot) */
-/* its touchpad reports touches, not only the click (a DualSense on webOS 6: the click; on webOS 11:
- * neither reaches the pad node) */
+/* Coordinates available on the main pad node or the matched Bluetooth sibling. */
 bool input_pad_touches(void);
 
 /* While a session streams the pad drives the console, not the UI: its keys and scrolling

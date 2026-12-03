@@ -1174,8 +1174,8 @@ void app_tick(void) {
         if ((Sint32)(now - g_pad_next) >= 8) {
             g_pad_next = now;
             input_pad_t ip;
+            session_pad_t sp = { 0 };
             if (input_pad_get(&ip)) {
-                session_pad_t sp = { 0 };
                 sp.buttons = ip.buttons; /* input and session share the canonical bits */
                 sp.l2 = ip.l2;
                 sp.r2 = ip.r2;
@@ -1187,9 +1187,11 @@ void app_tick(void) {
                     sp.touch_down = ip.touch_down;
                     sp.touch_x = ip.touch_x;
                     sp.touch_y = ip.touch_y;
+                    memcpy(sp.touches, ip.touches, sizeof(sp.touches));
+                    sp.touch_normalized = ip.touch_normalized;
                 }
-                session_set_pad(&sp);
             }
+            session_set_pad(&sp); /* no attached pad: explicitly release all remote input */
         }
     }
 }

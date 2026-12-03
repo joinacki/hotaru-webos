@@ -26,6 +26,7 @@
 #include "../log.h"
 #include "input_internal.h"
 #include "dualsense.h"
+#include "touchpad_device.h"
 
 #define DS4_CROSS    0x131
 #define DS4_CIRCLE   0x132
@@ -236,6 +237,8 @@ static char g_pad_path[300], g_pad_name[160];
 static bool g_pad_seen; /* attached at least once: offline vs never found */
 /* what the node offers: a DualSense on webOS 6 has neither (no EV_FF, no ABS_MT_*), a DualShock 4 both */
 static bool g_can_rumble, g_can_touch;
+static uint32_t g_legacy_touch_serial;
+static bool g_touch_click_hidden;
 /* probe mode: the travel of each axis, read at grab, so a stick at full range logs a few lines and not hundreds */
 static int g_abs_span[ABS_CNT];
 static Uint32 g_pad_next_scan, g_pad_next_health;
@@ -509,7 +512,7 @@ bool gamepad_try_acquire(void) {
         }
         log_msg("gamepad: rumble %s, touchpad %s", g_can_rumble ? "yes" : "no",
                 g_can_touch              ? "touches and click"
-                : g_layout == LAYOUT_STD ? "on its own node (not read)"
+                : g_layout == LAYOUT_STD ? "checking sibling"
                 : g_layout == LAYOUT_DS3 ? "none"
                                          : "click only");
         probe_device(fd);
@@ -519,6 +522,8 @@ bool gamepad_try_acquire(void) {
         g_rum_l = g_rum_r = 0;
         g_pad_fd = fd;
         g_pad_seen = true;
+        g_touch_click_hidden = false;
+        if (g_layout == LAYOUT_STD && !g_can_touch) touchpad_device_select(fd, INPUT_DIR);
 #ifdef EVIOCGUNIQ
         struct input_id trigger_id = { 0 };
         char address[19] = { 0 };
@@ -544,6 +549,8 @@ bool gamepad_try_acquire(void) {
 static void gamepad_lost(const char *why) {
     if (g_pad_fd < 0) return;
     dualsense_detach();
+    touchpad_device_close();
+    g_touch_click_hidden = false;
     ioctl(g_pad_fd, EVIOCGRAB, 0);
     close(g_pad_fd);
     g_pad_fd = -1;
@@ -664,6 +671,7 @@ static bool chord_delayed(int i, Uint32 now) {
 void gamepad_streaming(bool on) {
     if (!on) return;
     g_chord.hidden = g_pad.buttons;
+    g_touch_click_hidden = touchpad_device_ready() && touchpad_device_state()->click;
     g_chord.down_at[0] = g_chord.down_at[1] = 0;
 }
 
@@ -766,7 +774,10 @@ void gamepad_tick(void) {
             else if (ev.code == ABS_RY) g_r2.value = ev.value; /* R2 analog is ABS_RY here */
             else if (ev.code == ABS_HAT0X || ev.code == ABS_HAT0Y) dpad_event(ev.code, ev.value);
             /* a DS3 sends button pressures on axes named like these: g_can_touch is off for it */
-            else if (g_can_touch && ev.code == ABS_MT_TRACKING_ID) g_pad.touch_down = ev.value >= 0;
+            else if (g_can_touch && ev.code == ABS_MT_TRACKING_ID) {
+                if (ev.value >= 0 && !g_pad.touch_down) ++g_legacy_touch_serial;
+                g_pad.touch_down = ev.value >= 0;
+            }
             else if (g_can_touch && ev.code == ABS_MT_POSITION_X) g_pad.touch_x = (uint16_t)ev.value;
             else if (g_can_touch && ev.code == ABS_MT_POSITION_Y) g_pad.touch_y = (uint16_t)ev.value;
         }
@@ -775,6 +786,10 @@ void gamepad_tick(void) {
         gamepad_lost(n == 0 ? "end of stream" : strerror(errno));
         return;
     }
+    bool touch_before = touchpad_device_ready();
+    touchpad_device_tick(now);
+    if (!touchpad_device_state()->click) g_touch_click_hidden = false;
+    if (touch_before != touchpad_device_ready()) notify_state();
     if (g_in.streaming) return; /* no scrolling or key repeat: the pad is the console's */
     float dt = g_last_tick ? (float)(now - g_last_tick) / 1000.0f : 0.0f;
     g_last_tick = now;
@@ -820,9 +835,25 @@ bool gamepad_get(input_pad_t *out) {
     out->left_y = axis_i16(&g_ly);
     out->right_x = axis_i16(&g_rx);
     out->right_y = axis_i16(&g_ry);
-    out->touch_down = g_pad.touch_down;
-    out->touch_x = g_pad.touch_x;
-    out->touch_y = g_pad.touch_y;
+    memset(out->touches, 0, sizeof(out->touches));
+    out->touch_normalized = touchpad_device_ready();
+    out->touch_down = false;
+    out->touch_x = out->touch_y = 0;
+    if (out->touch_normalized) {
+        const touchpad_state_t *touch = touchpad_device_state();
+        memcpy(out->touches, touch->contacts, sizeof(out->touches));
+        if (touch->click && !g_touch_click_hidden) out->buttons |= PAD_BTN_TOUCHPAD;
+    } else if (g_pad.touch_down) {
+        out->touches[0] = (touch_contact_t){ .active = true, .x = g_pad.touch_x, .y = g_pad.touch_y,
+                                           .serial = g_legacy_touch_serial };
+    }
+    for (unsigned i = 0; i < TOUCH_CONTACTS; i++) {
+        if (!out->touches[i].active) continue;
+        out->touch_down = true;
+        out->touch_x = out->touches[i].x;
+        out->touch_y = out->touches[i].y;
+        break;
+    }
     return true;
 }
 
@@ -854,7 +885,7 @@ static void ff_upload(uint8_t left, uint8_t right) {
 }
 
 bool gamepad_can_rumble(void) { return g_pad_fd >= 0 && g_can_rumble; }
-bool gamepad_can_touch(void) { return g_pad_fd >= 0 && g_can_touch; }
+bool gamepad_can_touch(void) { return g_pad_fd >= 0 && (g_can_touch || touchpad_device_ready()); }
 
 void gamepad_rumble(uint8_t left, uint8_t right) {
     if (g_pad_fd < 0 || !g_can_rumble) return;

@@ -279,7 +279,7 @@ static void build_stream(void) {
 static void build_pad(void) {
     input_settings_t *in = &config_get()->input;
     row_toggle(add_row(SET_PAD, "Rumble / haptics", "Vibrate with in-game feedback"), &in->rumble);
-    row_toggle(add_row(SET_PAD, "Touchpad", "Send touches to the console"), &in->touchpad);
+    row_toggle(add_row(SET_PAD, "Touchpad", "Send finger positions to the console"), &in->touchpad);
     lv_obj_t *c = summary(SET_PAD, "CONTROLLER");
     g.pad_art_box = ctl_obj(c);
     lv_obj_set_size(g.pad_art_box, SUM_CW, 200);
