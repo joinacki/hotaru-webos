@@ -50,7 +50,7 @@ runs:
       uses: actions/cache@v4
       with:
         path: out/chiaki-lib-staging
-        key: libchiaki-${{ runner.os }}-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh', 'scripts/webos-sdk.sh', 'scripts/native_dependencies.py', 'native-dependencies.lock.json') }}
+        key: libchiaki-${{ runner.os }}-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh', 'scripts/webos-sdk.sh', 'scripts/native_dependencies.py', 'native-dependencies.lock.json', 'patches/json-c/*.patch') }}
 
     - name: Build libchiaki and its static dependencies
       if: steps.libchiaki.outputs.cache-hit != 'true'
