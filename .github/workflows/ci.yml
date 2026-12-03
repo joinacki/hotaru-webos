@@ -332,7 +332,7 @@ jobs:
           path: ${{ runner.temp }}/repro-b
       - name: Compare actual ELF, IPK and normalized payload
         run: |
-          python3 scripts/compare_clean_builds.py compare "$RUNNER_TEMP/repro-a/reproducibility.json" "$RUNNER_TEMP/repro-b/reproducibility.json" "$RUNNER_TEMP/repro-report.json"
+          python3 scripts/compare_clean_builds.py compare "$RUNNER_TEMP/repro-a/reproducibility.json" "$RUNNER_TEMP/repro-b/reproducibility.json" "$RUNNER_TEMP/repro-report.json" --require-match
       - name: Upload reproducibility report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -354,6 +354,8 @@ jobs:
         run: python3 tests/baseline/test_sdk_lock.py
       - name: Wheel lock and reproducibility negative tests
         run: python3 tests/baseline/test_reproducibility.py
+      - name: Archive envelope determinism and identity tests
+        run: python3 tests/baseline/test_reproducible_archives.py
 
   native-sbom:
     name: Native SBOM vulnerability coverage
