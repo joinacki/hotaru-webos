@@ -1174,12 +1174,14 @@ static long psn_request(const char *url, const char *body, struct http_buf *out)
     long status = -1;
     if (!psn_http_configure(h, url, out) ||
         curl_easy_setopt(h, CURLOPT_USERPWD, PSN_CLIENT_ID ":" PSN_CLIENT_SECRET) != CURLE_OK ||
-        curl_easy_setopt(h, CURLOPT_HTTPAUTH, (long)CURLAUTH_BASIC) != CURLE_OK) goto done;
+        curl_easy_setopt(h, CURLOPT_HTTPAUTH, (long)CURLAUTH_BASIC) != CURLE_OK)
+        goto done;
     if (body) {
         hdrs = curl_slist_append(NULL, "Content-Type: application/x-www-form-urlencoded");
         if (!hdrs || curl_easy_setopt(h, CURLOPT_POST, 1L) != CURLE_OK ||
             curl_easy_setopt(h, CURLOPT_POSTFIELDS, body) != CURLE_OK ||
-            curl_easy_setopt(h, CURLOPT_HTTPHEADER, hdrs) != CURLE_OK) goto done;
+            curl_easy_setopt(h, CURLOPT_HTTPHEADER, hdrs) != CURLE_OK)
+            goto done;
     }
     CURLcode rc = curl_easy_perform(h);
     if (rc != CURLE_OK) log_msg("psn: HTTPS transfer failed: %s", curl_easy_strerror(rc));
@@ -1193,9 +1195,7 @@ done:
     return status;
 }
 
-static long psn_post_form(const char *body, struct http_buf *out) {
-    return psn_request(PSN_TOKEN_URL, body, out);
-}
+static long psn_post_form(const char *body, struct http_buf *out) { return psn_request(PSN_TOKEN_URL, body, out); }
 
 /* The account endpoint takes the access token as a URL path segment. Encode
  * it as one segment, reject truncation, and never print the resulting URL. */
