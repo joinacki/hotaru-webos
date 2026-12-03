@@ -74,7 +74,7 @@ void dualsense_indicators_enable(bool on) {
 
 void dualsense_indicators(const indicator_state_t *state, unsigned epoch) {
     if (!state || !dualsense_indicators_ready() || epoch != dualsense_epoch()) return;
-    if ((state->mask & LED_RGB) && (!(g_led.mask & LED_RGB) || memcmp(g_led.rgb, state->rgb, 3))) {
+    if ((state->mask & LED_RGB) && (!(g_led.mask & LED_RGB) || memcmp(g_led.rgb, state->rgb, 3) != 0)) {
         memcpy(g_led.rgb, state->rgb, 3);
         g_led.mask |= LED_RGB;
         if (g_led_on) g_led_dirty |= LED_RGB;
