@@ -22,7 +22,7 @@ class NativeInventory(unittest.TestCase):
         downloads = root / "out/chiaki-lib-build/downloads"
         for p in (stage / "lib", stage / "include/openssl", build / "CMakeFiles/hotaru.dir",
                   build / "third_party/lvgl", stage / "include/curl", stage / "include/json-c", stage / "include/event2",
-                  stage / "lib/pkgconfig", downloads, root / "scripts", root / "patches"):
+                  stage / "lib/pkgconfig", stage / "include/miniupnpc", downloads, root / "scripts", root / "patches"):
             p.mkdir(parents=True)
         for p in ("native_dependencies.py", "chiaki-lib-build-webos.sh", "webos-sdk.sh"):
             (root / "scripts" / p).write_text(p)
@@ -44,6 +44,9 @@ class NativeInventory(unittest.TestCase):
             {"name": "opus", "version": "1.6.1", "license": "BSD-3-Clause",
              "url": "https://example.invalid/opus.tar.gz", "download": "opus.tar.gz",
              "sha256": hashlib.sha256(b"opus source").hexdigest(), "archives": ["libopus.a"]},
+            {"name": "miniupnpc", "version": "2.3.5", "api_version": 21, "license": "BSD-3-Clause",
+             "url": "https://example.invalid/miniupnpc.tar.gz", "download": "miniupnpc.tar.gz",
+             "sha256": hashlib.sha256(b"mini source").hexdigest(), "archives": ["libminiupnpc.a"]},
             {"name": "lvgl", "version": "8.3.11", "license": "MIT", "path": "third_party/lvgl",
              "commit": "a" * 40, "archives": ["liblvgl.a"]}]}
         (root / "native-dependencies.lock.json").write_text(json.dumps(lock))
@@ -57,16 +60,19 @@ class NativeInventory(unittest.TestCase):
         (stage / "include/event2/event-config.h").write_text('#define EVENT__VERSION "2.1.13-stable"\n')
         (downloads / "opus.tar.gz").write_bytes(b"opus source")
         (stage / "lib/pkgconfig/opus.pc").write_text("Version: 1.6.1\n")
-        for a in ("libssl.a", "libcrypto.a", "libcurl.a", "libjson-c.a", "libevent.a", "libopus.a"):
+        (downloads / "miniupnpc.tar.gz").write_bytes(b"mini source")
+        (stage / "include/miniupnpc/miniupnpc.h").write_text(
+            '#define MINIUPNPC_VERSION "2.3.5"\n#define MINIUPNPC_API_VERSION 21\n')
+        for a in ("libssl.a", "libcrypto.a", "libcurl.a", "libjson-c.a", "libevent.a", "libopus.a", "libminiupnpc.a"):
             (stage / "lib" / a).write_bytes(b"!<arch>\nexample")
         (stage / "include/openssl/opensslv.h").write_text(
             "# define OPENSSL_VERSION_MAJOR 3\n# define OPENSSL_VERSION_MINOR 5\n# define OPENSSL_VERSION_PATCH 10\n")
-        (stage / "link.txt").write_text("@STAGING@/lib/libssl.a @STAGING@/lib/libcrypto.a @STAGING@/lib/libcurl.a @STAGING@/lib/libjson-c.a @STAGING@/lib/libevent.a @STAGING@/lib/libopus.a -lm")
+        (stage / "link.txt").write_text("@STAGING@/lib/libssl.a @STAGING@/lib/libcrypto.a @STAGING@/lib/libcurl.a @STAGING@/lib/libjson-c.a @STAGING@/lib/libevent.a @STAGING@/lib/libopus.a @STAGING@/lib/libminiupnpc.a -lm")
         (build / "third_party/lvgl/liblvgl.a").write_bytes(b"!<arch>\nlvgl")
         (build / "hotaru-enhanced").write_bytes(b"binary")
         (root / "appinfo.json").write_text('{"id":"com.joinacki.hotaru.enhanced","version":"0.3.99"}')
         self.link = build / "CMakeFiles/hotaru.dir/link.txt"
-        self.link.write_text(f"cc {stage}/lib/libssl.a {stage}/lib/libcrypto.a {stage}/lib/libcurl.a {stage}/lib/libjson-c.a {stage}/lib/libevent.a {stage}/lib/libopus.a third_party/lvgl/liblvgl.a -lm")
+        self.link.write_text(f"cc {stage}/lib/libssl.a {stage}/lib/libcrypto.a {stage}/lib/libcurl.a {stage}/lib/libjson-c.a {stage}/lib/libevent.a {stage}/lib/libopus.a {stage}/lib/libminiupnpc.a third_party/lvgl/liblvgl.a -lm")
         self.ipk = root / "dist.ipk"
         self.ipk.write_bytes(b"ipk")
         self.root, self.stage, self.downloads = root, stage, downloads
@@ -82,7 +88,9 @@ class NativeInventory(unittest.TestCase):
         native.record_stage()
         native.sbom(self.ipk)
         b = json.loads((self.root / "dist/native-sbom.cdx.json").read_text())
-        self.assertEqual(len(b["components"]), 6)
+        self.assertEqual(len(b["components"]), 7)
+        mini = next(c for c in b["components"] if c["name"] == "miniupnpc")
+        self.assertEqual(mini["version"], "2.3.5")
         opus = next(c for c in b["components"] if c["name"] == "opus")
         self.assertEqual(opus["version"], "1.6.1")
         event = next(c for c in b["components"] if c["name"] == "libevent")
@@ -158,6 +166,23 @@ class NativeInventory(unittest.TestCase):
     def test_bad_opus_source_hash(self):
         (self.downloads / "opus.tar.gz").write_bytes(b"wrong")
         with self.assertRaisesRegex(ValueError, "opus: source checksum mismatch"):
+            native.record_stage()
+
+    def test_wrong_miniupnpc_version(self):
+        header = self.stage / "include/miniupnpc/miniupnpc.h"
+        header.write_text(header.read_text().replace("2.3.5", "2.2.7"))
+        with self.assertRaisesRegex(ValueError, "miniupnpc staged header version mismatch"):
+            native.record_stage()
+
+    def test_wrong_miniupnpc_api(self):
+        header = self.stage / "include/miniupnpc/miniupnpc.h"
+        header.write_text(header.read_text().replace("VERSION 21", "VERSION 17"))
+        with self.assertRaisesRegex(ValueError, "miniupnpc staged API version mismatch"):
+            native.record_stage()
+
+    def test_bad_miniupnpc_source_hash(self):
+        (self.downloads / "miniupnpc.tar.gz").write_bytes(b"wrong")
+        with self.assertRaisesRegex(ValueError, "miniupnpc: source checksum mismatch"):
             native.record_stage()
 
     def test_unknown_link_archive(self):
