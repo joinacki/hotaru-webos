@@ -16,3 +16,9 @@ Sources:
 Update curl 8.11.1 to 8.23.0 (2026-10-14). Use the official release tar.xz with SHA256 pinned from Buildroot's published PGP-verified release hash; this pipeline does not independently verify the PGP signature. The original chiaki-ng gitlink and nested curl checkout remain unchanged, but the nested checkout is not compiled: the build copy points to the verified release source. Preserve static OpenSSL, HTTP(S)/WS(S), CA bundle/path, original optional dependency policy and webOS ABI. Stage matching curl headers and license; verify source hash, header version and linked archive receipt. Rebuild chiaki CMake tree if curl source hash changes. Hardware PSN/TLS/WebSocket acceptance still required. No merge or release.
 
 Sources: https://curl.se/docs/changes.html and https://lists.busybox.net/pipermail/buildroot/2026-October/814216.html
+
+## Round 3 — json-c 0.19 with upstream memory fixes
+
+Use the official 0.19 release archive and SHA256 from the json-c project. Do not ship the unpatched release: four upstream commits fix double destructor calls, release-build memory leaks, userdata lifetime and return semantics of json_object_put. Apply the exact vendored upstream diffs in the order used by PTXdist, with SHA256 checks and no fuzzy patch matching. The lock, receipt and SBOM carry the upstream commit IDs and patch hashes. Cross-build retains static library and no apps/tests. Host acceptance builds the actual patched 0.19 source in Release with ASan/LSan and tests nested container deallocation, single destructor calls and reference-count return semantics; system json-c is not the tested library. No claim of complete memory-safety or CVE coverage. Device acceptance remains pending.
+
+Sources: https://github.com/json-c/json-c/wiki ; https://www.mail-archive.com/ptxdist@pengutronix.de/msg27663.html ; https://github.com/json-c/json-c/commit/69be99ef8e99d811d7810bdf75864ae800a67e50
