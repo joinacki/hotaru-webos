@@ -1852,10 +1852,12 @@ int main(int argc, char **argv) {
     pad_ev(EV_ABS, ABS_MT_TRACKING_ID, 1);
     pad_ev(EV_ABS, ABS_MT_POSITION_X, 500);
     pump(80);
-    bool touch_on = session_last_pad()->touch_down && session_last_pad()->touch_x == 500;
+    bool touch_on = session_last_pad()->touch_down && session_last_pad()->touch_x == 500 &&
+                    session_last_pad()->touches[0].active && !session_last_pad()->touches[1].active;
     config_get()->input.touchpad = false;
     pump(80);
-    bool touch_off = !session_last_pad()->touch_down;
+    bool touch_off = !session_last_pad()->touch_down && !session_last_pad()->touches[0].active &&
+                     !session_last_pad()->touches[1].active;
     config_get()->input.touchpad = true;
     pad_ev(EV_ABS, ABS_MT_TRACKING_ID, -1);
     pump(80);

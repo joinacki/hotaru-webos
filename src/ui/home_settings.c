@@ -558,7 +558,7 @@ static void refresh_pad(void) {
                                                       : "Vibrate with in-game feedback");
     lv_label_set_text(g.rows[SET_PAD][1].caption, on && !input_pad_touches()
                                                       ? "Its touches do not reach the console on this TV"
-                                                      : "Send touches to the console");
+                                                      : "Send finger positions to the console");
 }
 
 static void refresh_account(void) {

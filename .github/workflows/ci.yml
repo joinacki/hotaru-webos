@@ -65,6 +65,9 @@ jobs:
       - name: DualSense trigger and haptics transport tests
         run: python3 tests/baseline/test_triggers.py
 
+      - name: Touchpad sibling and two-contact protocol tests
+        run: python3 tests/baseline/test_touchpad.py
+
       - name: Host tests
         run: tests/host/run.sh
 
@@ -128,7 +131,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
         with:
-          name: hotaru-enhanced-m2-experimental
+          name: hotaru-enhanced-m3-experimental
           path: |
             dist/com.joinacki.hotaru.enhanced_*.ipk
             dist/com.joinacki.hotaru.enhanced_*.ipk.sha256

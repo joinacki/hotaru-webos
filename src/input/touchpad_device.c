@@ -25,7 +25,7 @@ static char g_address[19], g_directory[300], g_path[600];
 static struct stat g_primary;
 static touchpad_state_t g_state;
 static uint32_t g_scan, g_health;
-static bool g_scan_due, g_grab_warned;
+static bool g_scan_due, g_grab_warned, g_seen_touch, g_seen_click;
 
 static bool identity(int fd, struct input_id *id, char address[19]) {
     memset(address, 0, 19);
@@ -136,6 +136,7 @@ static void scan(uint32_t now) {
         return;
     }
     seed();
+    g_seen_touch = g_seen_click = false;
     g_health = now + TOUCH_HEALTH_MS;
     log_msg("touchpad: matched Bluetooth DualSense sibling; 2 slots, X %d..%d Y %d..%d", selected_x.minimum,
             selected_x.maximum, selected_y.minimum, selected_y.maximum);
@@ -187,6 +188,14 @@ void touchpad_device_tick(uint32_t now) {
                 default: break;
             }
         }
+    }
+    if (g_fd >= 0 && !g_seen_touch && (g_state.contacts[0].active || g_state.contacts[1].active)) {
+        g_seen_touch = true;
+        log_msg("touchpad: first contact frame received");
+    }
+    if (g_fd >= 0 && !g_seen_click && g_state.click) {
+        g_seen_click = true;
+        log_msg("touchpad: physical click received");
     }
 }
 
