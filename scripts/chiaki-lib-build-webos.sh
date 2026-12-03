@@ -210,11 +210,12 @@ build_miniupnpc() {
 # ── libevent ────────────────────────────────────────────────────────────────────
 # holepunch.c only uses the event core; no OpenSSL glue (it would find the sysroot's 1.1).
 build_libevent() {
-    local v=2.1.12
+    local v
+    v="$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value libevent version)"
     need libevent "$STAGING/lib/libevent.a" || return 0
     log "libevent $v"
     fetch "libevent-$v-stable.tar.gz" "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value libevent sha256)" \
-        "https://github.com/libevent/libevent/releases/download/release-$v-stable/libevent-$v-stable.tar.gz"
+        "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value libevent url)"
     unpack "libevent-$v-stable.tar.gz" "libevent-$v-stable"
     cmake_dep libevent "$WORK/src/libevent-$v-stable" \
         -DEVENT__LIBRARY_TYPE=STATIC -DEVENT__DISABLE_OPENSSL=ON -DEVENT__DISABLE_MBEDTLS=ON \
@@ -444,7 +445,7 @@ stage_licenses() {
     lic opus "$WORK"/src/opus-*/COPYING
     lic json-c "$WORK/src/json-c-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value json-c version)/COPYING"
     lic miniupnpc "$WORK"/src/miniupnpc-*/LICENSE
-    lic libevent "$WORK"/src/libevent-*/LICENSE
+    lic libevent "$WORK/src/libevent-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value libevent version)-stable/LICENSE"
     lic curl "$CURL_SOURCE/COPYING"
     lic nanopb "$CHIAKI_NG/third-party/nanopb/LICENSE.txt"
     lic jerasure "$CHIAKI_NG/third-party/jerasure/COPYING"
