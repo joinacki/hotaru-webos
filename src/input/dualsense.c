@@ -161,7 +161,8 @@ void dualsense_tick(void) {
             } else if (!g_sent_silence) {
                 g_haptic_acks++;
                 if (g_haptic_acks == 1) log_event(LOG_OK, "INPUT", "DualSense native haptics report acknowledged");
-                else if (g_haptic_acks % 940 == 0) log_msg("haptics: %u active coil reports acknowledged", g_haptic_acks);
+                else if (g_haptic_acks % 940 == 0)
+                    log_msg("haptics: %u active coil reports acknowledged", g_haptic_acks);
             }
         } else if (result != LS2_OK) {
             /* A failed active report may have reached the pad: attempt a reset once. */

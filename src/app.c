@@ -1109,7 +1109,8 @@ static void session_ev(const session_event_t *ev) {
             notify(APP_CHANGED_PIN);
             break;
         case SESSION_EV_RUMBLE:
-            if (config_get()->input.rumble && !dualsense_haptics_active()) input_rumble(ev->rumble_left, ev->rumble_right);
+            if (config_get()->input.rumble && !dualsense_haptics_active())
+                input_rumble(ev->rumble_left, ev->rumble_right);
             break;
         case SESSION_EV_TRIGGER:
             if (g_conn == CONN_STREAMING) dualsense_effects(&ev->triggers, ev->pad_epoch);
