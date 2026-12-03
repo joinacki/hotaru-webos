@@ -78,8 +78,14 @@ bool touchpad_event(touchpad_state_t *s, touch_event_t event, int32_t value) {
             }
             slot->tracking = value >= 0 ? value : -1;
             break;
-        case TOUCH_X: slot->x = value; slot->x_known = true; break;
-        case TOUCH_Y: slot->y = value; slot->y_known = true; break;
+        case TOUCH_X:
+            slot->x = value;
+            slot->x_known = true;
+            break;
+        case TOUCH_Y:
+            slot->y = value;
+            slot->y_known = true;
+            break;
         default: break;
     }
     return false;
@@ -94,8 +100,7 @@ bool touchpad_identity_match(uint16_t bus, uint16_t vendor, uint16_t product, co
 void touch_wire_update(touch_wire_t *wire, const touch_contact_t contacts[TOUCH_CONTACTS], bool normalized, bool ps5) {
     for (unsigned i = 0; i < TOUCH_CONTACTS; i++) {
         touch_wire_contact_t *w = &wire->contacts[i];
-        if (!contacts[i].active || w->serial != contacts[i].serial || wire->normalized != normalized)
-            w->active = false;
+        if (!contacts[i].active || w->serial != contacts[i].serial || wire->normalized != normalized) w->active = false;
     }
     wire->normalized = normalized;
     for (unsigned i = 0; i < TOUCH_CONTACTS; i++) {

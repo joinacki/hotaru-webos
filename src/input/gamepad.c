@@ -777,8 +777,7 @@ void gamepad_tick(void) {
             else if (g_can_touch && ev.code == ABS_MT_TRACKING_ID) {
                 if (ev.value >= 0 && !g_pad.touch_down) ++g_legacy_touch_serial;
                 g_pad.touch_down = ev.value >= 0;
-            }
-            else if (g_can_touch && ev.code == ABS_MT_POSITION_X) g_pad.touch_x = (uint16_t)ev.value;
+            } else if (g_can_touch && ev.code == ABS_MT_POSITION_X) g_pad.touch_x = (uint16_t)ev.value;
             else if (g_can_touch && ev.code == ABS_MT_POSITION_Y) g_pad.touch_y = (uint16_t)ev.value;
         }
     }
@@ -844,8 +843,9 @@ bool gamepad_get(input_pad_t *out) {
         memcpy(out->touches, touch->contacts, sizeof(out->touches));
         if (touch->click && !g_touch_click_hidden) out->buttons |= PAD_BTN_TOUCHPAD;
     } else if (g_pad.touch_down) {
-        out->touches[0] = (touch_contact_t){ .active = true, .x = g_pad.touch_x, .y = g_pad.touch_y,
-                                           .serial = g_legacy_touch_serial };
+        out->touches[0] = (touch_contact_t){
+            .active = true, .x = g_pad.touch_x, .y = g_pad.touch_y, .serial = g_legacy_touch_serial
+        };
     }
     for (unsigned i = 0; i < TOUCH_CONTACTS; i++) {
         if (!out->touches[i].active) continue;

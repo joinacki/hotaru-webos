@@ -15,9 +15,9 @@
 #include "../log.h"
 #include "trigger_report.h"
 
-#define BIT(bits, n) (((bits)[(n) / 8] >> ((n) % 8)) & 1u)
-#define TOUCH_SCAN_MS 1500u
-#define TOUCH_HEALTH_MS 2000u
+#define BIT(bits, n)       (((bits)[(n) / 8] >> ((n) % 8)) & 1u)
+#define TOUCH_SCAN_MS      1500u
+#define TOUCH_HEALTH_MS    2000u
 #define TOUCH_EVENT_BUDGET 256u
 
 static int g_fd = -1;
@@ -29,8 +29,7 @@ static bool g_scan_due, g_grab_warned, g_seen_touch, g_seen_click;
 
 static bool identity(int fd, struct input_id *id, char address[19]) {
     memset(address, 0, 19);
-    return ioctl(fd, EVIOCGID, id) >= 0 && ioctl(fd, EVIOCGUNIQ(18), address) > 0 &&
-           trigger_address_valid(address);
+    return ioctl(fd, EVIOCGID, id) >= 0 && ioctl(fd, EVIOCGUNIQ(18), address) > 0 && trigger_address_valid(address);
 }
 
 static bool same_node(const struct stat *a, const struct stat *b) {
@@ -57,7 +56,8 @@ void touchpad_device_select(int pad_fd, const char *directory) {
     struct input_id id = { 0 };
     char address[19];
     if (!directory || strlen(directory) >= sizeof(g_directory) || fstat(pad_fd, &g_primary) < 0 ||
-        !identity(pad_fd, &id, address) || !touchpad_identity_match(id.bustype, id.vendor, id.product, address, address))
+        !identity(pad_fd, &id, address) ||
+        !touchpad_identity_match(id.bustype, id.vendor, id.product, address, address))
         return;
     memcpy(g_address, address, sizeof(g_address));
     snprintf(g_directory, sizeof(g_directory), "%s", directory);
@@ -98,8 +98,8 @@ static void scan(uint32_t now) {
     int selected = -1;
     struct input_absinfo x, y, selected_x = { 0 }, selected_y = { 0 };
     for (struct dirent *e; (e = readdir(dir));) {
-        if (strncmp(e->d_name, "event", 5) != 0 || !e->d_name[5] ||
-            e->d_name[5 + strspn(e->d_name + 5, "0123456789")]) continue;
+        if (strncmp(e->d_name, "event", 5) != 0 || !e->d_name[5] || e->d_name[5 + strspn(e->d_name + 5, "0123456789")])
+            continue;
         char path[600];
         int n = snprintf(path, sizeof(path), "%s/%s", g_directory, e->d_name);
         if (n < 0 || (size_t)n >= sizeof(path)) continue;
@@ -130,8 +130,7 @@ static void scan(uint32_t now) {
         return;
     }
     g_fd = selected;
-    if (!touchpad_configure(&g_state, selected_x.minimum, selected_x.maximum, selected_y.minimum,
-                            selected_y.maximum)) {
+    if (!touchpad_configure(&g_state, selected_x.minimum, selected_x.maximum, selected_y.minimum, selected_y.maximum)) {
         drop();
         return;
     }

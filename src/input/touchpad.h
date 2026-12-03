@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define TOUCH_CONTACTS 2
+#define TOUCH_CONTACTS  2
 #define TOUCH_PS5_X_MAX 1919
 #define TOUCH_PS5_Y_MAX 1079
 #define TOUCH_PS4_X_MAX 1920
