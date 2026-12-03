@@ -93,6 +93,103 @@ def stage_snapshot():
     for macro, value in zip(("MAJOR", "MINOR", "PATCH"), version.split(".")):
         require(re.search(r"^\s*#\s*define\s+OPENSSL_VERSION_" + macro + r"\s+" + value + r"\b", header, re.M),
                 "OpenSSL staged header version mismatch: " + macro)
+    curl = next((c for c in staged_components() if c["name"] == "curl"), None)
+    if curl is not None:
+        curl_header = (STAGE / "include/curl/curlver.h").read_text()
+        require(re.search(r'^\s*#\s*define\s+LIBCURL_VERSION\s+"' + re.escape(curl["version"]) + r'"\s*
+
+
+def write_json(path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2, sort_keys=True) + "\n")
+    tmp.replace(path)
+
+
+def record_stage():
+    for c in staged_components():
+        if "download" in c:
+            require(digest(DOWNLOADS / c["download"]) == c["sha256"], c["name"] + ": source checksum mismatch")
+    write_json(RECEIPT, stage_snapshot())
+    print("NATIVE_STAGE_RECEIPT=PASS")
+
+
+def check_stage():
+    expected = json.loads(RECEIPT.read_text())
+    require(expected == stage_snapshot(), "native staging receipt mismatch; rebuild all dependencies")
+    print("NATIVE_STAGE_VERIFICATION=PASS")
+    return expected
+
+
+def sbom(ipk):
+    receipt = check_stage()
+    lvgl = next(c for c in lock()["components"] if c["name"] == "lvgl")
+    check_git(lvgl)
+    cmd = shlex.split((BUILD / "CMakeFiles/hotaru.dir/link.txt").read_text())
+    paths = [((BUILD / a).resolve() if not Path(a).is_absolute() else Path(a).resolve())
+             for a in cmd if a.endswith(".a")]
+    require(len(paths) == len(set(paths)), "duplicate static library in final link")
+    expected = {(STAGE / "lib" / a).resolve() for a in receipt["archives"]}
+    lvgl_paths = [p for p in paths if p.name == "liblvgl.a" and p.is_relative_to(BUILD)]
+    require(len(lvgl_paths) == 1, "missing or ambiguous LVGL archive in final linker command")
+    expected.add(lvgl_paths[0])
+    require(set(paths) == expected, "final link archives differ from native receipt")
+    binary = BUILD / "hotaru-enhanced"
+    require(binary.is_file() and ipk.is_file(), "missing final build output")
+    app = json.loads((ROOT / "appinfo.json").read_text())
+    root_ref = "app:" + app["id"]
+    components = []
+    for c in lock()["components"]:
+        name, version = c["name"], c["version"]
+        props = []
+        for a in c["archives"]:
+            sha = digest(lvgl_paths[0]) if name == "lvgl" else receipt["archives"][a]
+            props.append({"name": "hotaru:archive:" + a + ":sha256", "value": sha})
+        if "commit" in c:
+            props.append({"name": "hotaru:source:commit", "value": c["commit"]})
+        else:
+            props += [{"name": "hotaru:source:sha256", "value": c["sha256"]},
+                      {"name": "hotaru:source:url", "value": c["url"]}]
+        if "license_note" in c:
+            props.append({"name": "hotaru:license:note", "value": c["license_note"]})
+        components.append({"type": "library", "bom-ref": "native:" + name, "name": name, "version": version,
+                           "purl": "pkg:generic/" + quote(name, safe="") + "@" + quote(version, safe=""),
+                           "licenses": [{"license": {"id": c["license"]}}], "properties": props})
+    result = {"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
+              "metadata": {"component": {"type": "application", "bom-ref": root_ref, "name": app["id"],
+                                         "version": app["version"], "hashes": [{"alg": "SHA-256", "content": digest(binary)}]},
+                           "properties": [{"name": "hotaru:ipk:sha256", "value": digest(ipk)},
+                                          {"name": "hotaru:scope", "value": "static-linked-native-libraries only"},
+                                          {"name": "hotaru:checkout", "value": git(ROOT, "rev-parse", "HEAD")}]},
+              "components": components,
+              "dependencies": [{"ref": root_ref, "dependsOn": [c["bom-ref"] for c in components]}]}
+    write_json(ROOT / "dist/native-sbom.cdx.json", result)
+    print("NATIVE_SBOM_LINKED_ARCHIVES=PASS")
+    print("NATIVE_SBOM_COMPONENTS=" + str(len(components)))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=["value", "record-stage", "check-stage", "check-lvgl", "sbom"])
+    parser.add_argument("args", nargs="*")
+    args = parser.parse_args()
+    if args.command == "value":
+        name, field = args.args
+        print(next(c[field] for c in lock()["components"] if c["name"] == name))
+    elif args.command == "record-stage":
+        record_stage()
+    elif args.command == "check-stage":
+        check_stage()
+    elif args.command == "check-lvgl":
+        check_git(next(c for c in lock()["components"] if c["name"] == "lvgl"))
+    elif args.command == "sbom":
+        sbom(Path(args.args[0]))
+
+
+if __name__ == "__main__":
+    main()
+,
+                          curl_header, re.M), "curl staged header version mismatch")
     return {"schema": 1, "inputs": inputs(), "archives": archives, "link_sha256": digest(STAGE / "link.txt")}
 
 
