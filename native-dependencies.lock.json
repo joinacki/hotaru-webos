@@ -75,13 +75,14 @@
     },
     {
       "name": "curl",
-      "version": "8.11.1",
+      "version": "8.23.0",
       "license": "curl",
-      "path": "chiaki-ng/third-party/curl",
-      "commit": "75a2079d5c28debb2eaa848ca9430f1fe0d7844c",
       "archives": [
         "libcurl.a"
-      ]
+      ],
+      "url": "https://curl.se/download/curl-8.23.0.tar.xz",
+      "download": "curl-8.23.0.tar.xz",
+      "sha256": "8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5"
     },
     {
       "name": "jerasure",
