@@ -40,12 +40,13 @@ def tar_bytes(files, *, payload=False, overrides=None):
             if overrides and name in overrides:
                 for key, val in overrides[name].items():
                     setattr(item, key, val)
-            archive.addfile(item, io.BytesIO(value))
+            archive.addfile(item, io.BytesIO(value) if item.isfile() else None)
     return stream.getvalue()
 
 
 def package(app_id=APP_ID, extra=False, original_binary=False, mismatch=False, foreign_metadata=False, service=False,
-            extra_permission=False, unsafe_mode=False, unsafe_owner=False):
+            extra_permission=False, unsafe_mode=False, unsafe_owner=False, directory_mode=None,
+            extra_outer=False, foreign_directory=False):
     prefix = "usr/palm/applications/" + app_id + "/"
     elf = bytearray(52)
     elf[:6] = b"\x7fELF\x01\x01"
@@ -77,8 +78,15 @@ def package(app_id=APP_ID, extra=False, original_binary=False, mismatch=False, f
         overrides[prefix + "hotaru-enhanced"] = {"mode": 0o777}
     if unsafe_owner:
         overrides[prefix + "hotaru-enhanced"] = {"uid": 1000}
-    return tar_bytes({"debian-binary": b"2.0\n", "control.tar.gz": tar_bytes({"control": control}),
-                      "data.tar.gz": tar_bytes(data, payload=True, overrides=overrides)})
+    if directory_mode is not None:
+        directory = "usr/palm/applications/" + ("com.example.foreign" if foreign_directory else app_id)
+        data[directory] = b""
+        overrides[directory] = {"mode": directory_mode, "type": tarfile.DIRTYPE}
+    outer = {"debian-binary": b"2.0\n", "control.tar.gz": tar_bytes({"control": control}),
+             "data.tar.gz": tar_bytes(data, payload=True, overrides=overrides)}
+    if extra_outer:
+        outer["unexpected"] = b"fixture"
+    return tar_bytes(outer)
 
 
 def main():
@@ -117,7 +125,11 @@ def main():
                     ("service_registration", package(service=True), False),
                     ("extra_permission", package(extra_permission=True), False),
                     ("unsafe_mode", package(unsafe_mode=True), False),
-                    ("unsafe_owner", package(unsafe_owner=True), False)]
+                    ("unsafe_owner", package(unsafe_owner=True), False),
+                    ("ares_directory_gap", package(directory_mode=0o777), True),
+                    ("unsafe_directory_mode", package(directory_mode=0o775), False),
+                    ("foreign_directory", package(directory_mode=0o777, foreign_directory=True), False),
+                    ("extra_outer", package(extra_outer=True), False)]
         for label, blob, accepted in fixtures:
             ipk = base / (label + ".ipk")
             ipk.write_bytes(blob)
