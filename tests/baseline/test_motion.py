@@ -271,7 +271,7 @@ def main():
         lib = ROOT / "chiaki-ng/lib"
         subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                         "-fsanitize=undefined", "-fno-sanitize-recover=all",
-                        "-DHOTARU_HAVE_LIBCHIAKI=1", "-Dioctl=motion_test_ioctl",
+                        "-DHOTARU_HAVE_LIBCHIAKI=1", "-Dioctl=motion_test_ioctl", "-DHOTARU_TEST_EVDEV_FIFO=1",
                         "-I", str(ROOT / "src"), "-I", str(lib / "include"), str(driver),
                         str(ROOT / "src/input/motion_sensor.c"), str(ROOT / "src/input/motion_device.c"),
                         str(ROOT / "src/input/touchpad.c"), str(ROOT / "src/input/trigger_report.c"),
