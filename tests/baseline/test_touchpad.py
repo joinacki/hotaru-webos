@@ -40,7 +40,7 @@ static unsigned node_for_fd(int fd) {
     struct stat st;
     assert(fstat(fd, &st) == 0);
     for (unsigned i = 0; i < node_count; i++)
-        if (st.st_ino == nodes[i].ino) return i;
+        if (nodes[i].ino && st.st_ino == nodes[i].ino) return i;
     return node_count;
 }
 
@@ -152,7 +152,7 @@ int main(int argc, char **argv) {
     touchpad_device_tick(0);
     assert(!touchpad_device_ready());
     assert(!nodes[3].grabbed && !nodes[4].grabbed);
-    assert(unlink(paths[4]) == 0); close(ambiguous);
+    assert(unlink(paths[4]) == 0); close(ambiguous); nodes[4].ino = 0;
     touchpad_device_tick(1500);
     assert(touchpad_device_ready() && nodes[3].grabbed == 1);
     assert(!nodes[0].grabbed && !nodes[1].grabbed && !nodes[2].grabbed);
@@ -226,10 +226,11 @@ int main(int argc, char **argv) {
     assert(unlink(paths[3]) == 0); close(pad);
     touchpad_device_tick(3500);
     assert(!touchpad_device_ready() && !s->contacts[0].active && !s->click);
+    nodes[3].ino = 0;
     int refused = node(argv[1], "event21", selected, true, false);
     touchpad_device_tick(5000);
     assert(!touchpad_device_ready());
-    assert(unlink(paths[5]) == 0); close(refused);
+    assert(unlink(paths[5]) == 0); close(refused); nodes[5].ino = 0;
     int replacement = node(argv[1], "event27", "aa:bb:cc:dd:ee:01", true, true);
     touchpad_device_tick(6500);
     assert(touchpad_device_ready());
