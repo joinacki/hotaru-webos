@@ -83,6 +83,9 @@ jobs:
       - name: Pinned MiniUPnPc static mock IGD regression
         run: python3 tests/baseline/test_miniupnpc_release.py
 
+      - name: Private configuration and diagnostic log regression
+        run: python3 tests/baseline/test_private_config.py
+
       - name: Isolated identity and config regression
         run: python3 tests/baseline/test_identity.py
 
