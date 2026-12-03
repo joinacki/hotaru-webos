@@ -16,7 +16,7 @@ this repository they come with their sources (the `chiaki-ng` submodule, the dep
 | [OpenSSL](https://www.openssl.org) | 3.5.10 | Apache-2.0 | The OpenSSL Project Authors | `licenses/openssl.txt` |
 | [curl](https://curl.se) (libcurl) | 8.23.0 | curl (MIT-style) | 1996-2026 Daniel Stenberg and many contributors | `licenses/curl.txt` |
 | [json-c](https://github.com/json-c/json-c) | 0.19 + upstream memory fixes | MIT | 2009-2012 Eric Haszlakiewicz; 2004-2005 Metaparadigm Pte Ltd | `licenses/json-c.txt` |
-| [Opus](https://opus-codec.org) | 1.4 | BSD-3-Clause | 2001-2011 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin and others | `licenses/opus.txt` |
+| [Opus](https://opus-codec.org) | 1.6.1 | BSD-3-Clause | 2001-2011 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin and others | `licenses/opus.txt` |
 | [libevent](https://libevent.org) | 2.1.13 | BSD-3-Clause | 2000-2012 Niels Provos and Nick Mathewson | `licenses/libevent.txt` |
 | [MiniUPnPc](https://miniupnp.tuxfamily.org) | 2.2.7 | BSD-3-Clause | 2005-2024 Thomas Bernard | `licenses/miniupnpc.txt` |
 | [Jerasure](https://github.com/ceph/jerasure) | chiaki-ng's submodule | BSD-3-Clause | 2013 James S. Plank and Kevin Greenan | `licenses/jerasure.txt` |
