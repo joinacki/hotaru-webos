@@ -66,6 +66,9 @@ jobs:
       - name: Native receipt and SBOM negative tests
         run: python3 tests/baseline/test_native_dependencies.py
 
+      - name: Patched json-c Release memory regression (ASan/LSan)
+        run: python3 tests/baseline/test_jsonc_release.py
+
       - name: Isolated identity and config regression
         run: python3 tests/baseline/test_identity.py
 
