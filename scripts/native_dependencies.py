@@ -138,6 +138,13 @@ def stage_snapshot():
         opus_pc = (STAGE / "lib/pkgconfig/opus.pc").read_text()
         require(re.search(r'^Version:\s*' + re.escape(opus["version"]) + r'\s*$', opus_pc, re.M),
                 "opus staged package version mismatch")
+    mini = next((c for c in staged_components() if c["name"] == "miniupnpc"), None)
+    if mini is not None:
+        mini_header = (STAGE / "include/miniupnpc/miniupnpc.h").read_text()
+        require(re.search(r'^\s*#\s*define\s+MINIUPNPC_VERSION\s+"' + re.escape(mini["version"]) + r'"\s*$',
+                          mini_header, re.M), "miniupnpc staged header version mismatch")
+        require(re.search(r'^\s*#\s*define\s+MINIUPNPC_API_VERSION\s+' + str(mini["api_version"]) + r'\s*$',
+                          mini_header, re.M), "miniupnpc staged API version mismatch")
     return {"schema": 1, "inputs": inputs(), "archives": archives, "link_sha256": digest(STAGE / "link.txt")}
 
 
