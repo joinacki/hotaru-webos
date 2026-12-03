@@ -65,3 +65,21 @@ void trigger_report(uint8_t out[TRIGGER_REPORT_LEN], uint8_t seq, const trigger_
     }
     dualsense_report_seal(out, TRIGGER_REPORT_LEN);
 }
+
+/* LED-only common report: no trigger, motor, audio, microphone or power flags. */
+void indicator_report(uint8_t out[TRIGGER_REPORT_LEN], uint8_t seq, const indicator_state_t *state) {
+    memset(out, 0, TRIGGER_REPORT_LEN);
+    out[0] = 0x31;
+    out[1] = (uint8_t)((seq & 15u) << 4);
+    out[2] = 0x10;
+    if (state && (state->mask & LED_RGB)) {
+        out[4] |= 0x04;
+        memcpy(out + 47, state->rgb, 3);
+    }
+    if (state && (state->mask & LED_PLAYER)) {
+        static const uint8_t lights[] = { 0x04, 0x0a, 0x15, 0x1b, 0x1f };
+        out[4] |= 0x10;
+        if (state->player < sizeof(lights)) out[46] = lights[state->player] | 0x20;
+    }
+    dualsense_report_seal(out, TRIGGER_REPORT_LEN);
+}

@@ -1112,6 +1112,9 @@ static void session_ev(const session_event_t *ev) {
             if (config_get()->input.rumble && !dualsense_haptics_active())
                 input_rumble(ev->rumble_left, ev->rumble_right);
             break;
+        case SESSION_EV_INDICATORS:
+            if (g_conn == CONN_STREAMING) dualsense_indicators(&ev->indicators, ev->pad_epoch);
+            break;
         case SESSION_EV_TRIGGER:
             if (g_conn == CONN_STREAMING) dualsense_effects(&ev->triggers, ev->pad_epoch);
             break;
@@ -1160,6 +1163,7 @@ void app_tick(void) {
     /* while streaming (and the menu is not up), forward the pad to the console (~120 Hz) */
     bool fwd = g_conn == CONN_STREAMING && input_streaming();
     dualsense_haptics_enable(fwd && config_get()->input.rumble);
+    dualsense_indicators_enable(g_conn == CONN_STREAMING && config_get()->input.indicators);
     static bool coils_active;
     bool active = dualsense_haptics_active();
     if (active && !coils_active) input_rumble(0, 0);

@@ -98,6 +98,8 @@ static session_event_t g_sessq[EV_QUEUE];
 static unsigned g_sess_head, g_sess_tail;
 static session_event_t g_trigger_latest;
 static bool g_trigger_pending, g_trigger_accept;
+static session_event_t g_led_latest;
+static bool g_led_pending;
 
 static ChiakiRegist g_regist;
 static bool g_regist_active;
@@ -155,7 +157,20 @@ static void sess_push(const session_event_t *ev) {
     if (g_lock) SDL_LockMutex(g_lock);
     if (ev->type == SESSION_EV_QUIT) {
         g_trigger_accept = false;
-        g_trigger_pending = false;
+        g_trigger_pending = g_led_pending = false;
+    }
+    if (ev->type == SESSION_EV_INDICATORS) {
+        if (g_trigger_accept) {
+            if (!g_led_pending || g_led_latest.pad_epoch != ev->pad_epoch) g_led_latest = *ev;
+            else {
+                if (ev->indicators.mask & LED_RGB) memcpy(g_led_latest.indicators.rgb, ev->indicators.rgb, 3);
+                if (ev->indicators.mask & LED_PLAYER) g_led_latest.indicators.player = ev->indicators.player;
+                g_led_latest.indicators.mask |= ev->indicators.mask;
+            }
+            g_led_pending = true;
+        }
+        if (g_lock) SDL_UnlockMutex(g_lock);
+        return;
     }
     if (ev->type == SESSION_EV_TRIGGER) {
         if (g_trigger_accept) {
@@ -402,6 +417,18 @@ static void session_event_cb(ChiakiEvent *event, void *user) {
             ev.rumble_right = event->rumble.right;
             break;
         case CHIAKI_EVENT_MOTION_RESET: SDL_AtomicSet(&g_motion_recenter, 1); return;
+        case CHIAKI_EVENT_LED_COLOR:
+            ev.type = SESSION_EV_INDICATORS;
+            ev.pad_epoch = dualsense_epoch();
+            ev.indicators.mask = LED_RGB;
+            memcpy(ev.indicators.rgb, event->led_state, 3);
+            break;
+        case CHIAKI_EVENT_PLAYER_INDEX:
+            ev.type = SESSION_EV_INDICATORS;
+            ev.pad_epoch = dualsense_epoch();
+            ev.indicators.mask = LED_PLAYER;
+            ev.indicators.player = event->player_index;
+            break;
         case CHIAKI_EVENT_TRIGGER_EFFECTS:
             ev.type = SESSION_EV_TRIGGER;
             ev.pad_epoch = dualsense_epoch();
@@ -739,14 +766,14 @@ bool session_start(const config_host_t *host, const stream_settings_t *stream) {
     SDL_AtomicSet(&g_motion_recenter, 0);
     bool enable_dualsense = host->is_ps5 && dualsense_ready();
     if (g_lock) SDL_LockMutex(g_lock);
-    g_trigger_pending = false;
+    g_trigger_pending = g_led_pending = false;
     g_trigger_accept = enable_dualsense;
     if (g_lock) SDL_UnlockMutex(g_lock);
     bool started = host->via_psn && !host->addr[0] ? session_start_psn(host, stream, enable_dualsense)
                                                    : session_start_lan(host, stream, enable_dualsense);
     if (!started) {
         if (g_lock) SDL_LockMutex(g_lock);
-        g_trigger_accept = g_trigger_pending = false;
+        g_trigger_accept = g_trigger_pending = g_led_pending = false;
         if (g_lock) SDL_UnlockMutex(g_lock);
     }
     return started;
@@ -754,7 +781,7 @@ bool session_start(const config_host_t *host, const stream_settings_t *stream) {
 
 void session_stop(void) {
     if (g_lock) SDL_LockMutex(g_lock);
-    g_trigger_accept = g_trigger_pending = false;
+    g_trigger_accept = g_trigger_pending = g_led_pending = false;
     if (g_lock) SDL_UnlockMutex(g_lock);
     if (g_psn_connect_active) { /* the worker cleans itself up and stops the session if it got one */
         g_psn_cancel = true;
@@ -880,6 +907,10 @@ bool session_poll(session_event_t *out) {
     } else if (g_trigger_pending) {
         *out = g_trigger_latest;
         g_trigger_pending = false;
+        got = true;
+    } else if (g_led_pending) {
+        *out = g_led_latest;
+        g_led_pending = false;
         got = true;
     }
     if (g_lock) SDL_UnlockMutex(g_lock);

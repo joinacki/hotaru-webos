@@ -16,6 +16,9 @@ unsigned dualsense_epoch(void);
 void dualsense_haptics_enable(bool on);
 bool dualsense_haptics_active(void);
 void dualsense_haptics_frame(const uint8_t *pcm, size_t size);
+void dualsense_indicators_enable(bool on);
+void dualsense_indicators(const indicator_state_t *state, unsigned epoch);
+bool dualsense_indicators_ready(void);
 void dualsense_effects(const trigger_effects_t *effects, unsigned epoch);
 
 #endif

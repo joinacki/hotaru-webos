@@ -24,6 +24,11 @@ static unsigned g_haptic_tail, g_haptic_phase, g_haptic_acks;
 static uint8_t g_haptic_counter;
 static Uint32 g_haptic_next;
 
+static indicator_state_t g_led;
+static uint8_t g_led_dirty, g_led_owned, g_led_clear;
+static bool g_led_on, g_led_failed, g_sent_led, g_sent_led_clear;
+static Uint32 g_led_next;
+
 bool dualsense_haptics_active(void) { return g_haptic_on && g_haptic_live && !g_haptic_failed; }
 
 unsigned dualsense_epoch(void) { return (unsigned)SDL_AtomicGet(&g_epoch); }
@@ -53,7 +58,39 @@ void dualsense_haptics_frame(const uint8_t *pcm, size_t size) {
     SDL_AtomicUnlock(&g_haptic_lock);
 }
 
+bool dualsense_indicators_ready(void) { return dualsense_ready() && !g_led_failed; }
+
+void dualsense_indicators_enable(bool on) {
+    on = on && dualsense_indicators_ready();
+    if (g_led_on == on) return;
+    g_led_on = on;
+    if (on) g_led_dirty = g_led.mask;
+    else {
+        g_led_dirty = 0;
+        g_led_clear |= g_led_owned;
+        g_led_owned = 0;
+    }
+}
+
+void dualsense_indicators(const indicator_state_t *state, unsigned epoch) {
+    if (!state || !dualsense_indicators_ready() || epoch != dualsense_epoch()) return;
+    if ((state->mask & LED_RGB) && (!(g_led.mask & LED_RGB) || memcmp(g_led.rgb, state->rgb, 3))) {
+        memcpy(g_led.rgb, state->rgb, 3);
+        g_led.mask |= LED_RGB;
+        if (g_led_on) g_led_dirty |= LED_RGB;
+    }
+    if ((state->mask & LED_PLAYER) && (state->player < 5 || state->player == 0xff) &&
+        (!(g_led.mask & LED_PLAYER) || g_led.player != state->player)) {
+        g_led.player = state->player;
+        g_led.mask |= LED_PLAYER;
+        if (g_led_on) g_led_dirty |= LED_PLAYER;
+    }
+}
+
 static void invalidate(void) {
+    dualsense_indicators_enable(false);
+    memset(&g_led, 0, sizeof(g_led));
+    g_led_dirty = 0;
     dualsense_haptics_enable(false);
     SDL_AtomicAdd(&g_epoch, 1);
     g_ready = false;
@@ -64,6 +101,7 @@ static void invalidate(void) {
 void dualsense_reset(void) {
     invalidate();
     g_haptic_failed = false;
+    g_led_failed = false;
     if (g_address[0] && !g_failed) g_reset = true;
     dualsense_tick();
 }
@@ -71,9 +109,9 @@ void dualsense_reset(void) {
 void dualsense_end_session(void) {
     dualsense_reset();
     Uint32 deadline = SDL_GetTicks() + 550;
-    while ((g_pending || g_reset || g_haptic_stop) && (Sint32)(SDL_GetTicks() - deadline) < 0) {
+    while ((g_pending || g_reset || g_haptic_stop || g_led_clear) && (Sint32)(SDL_GetTicks() - deadline) < 0) {
         dualsense_tick();
-        if (g_pending || g_reset || g_haptic_stop) SDL_Delay(2);
+        if (g_pending || g_reset || g_haptic_stop || g_led_clear) SDL_Delay(2);
     }
 }
 
@@ -109,6 +147,7 @@ static void failed(void) {
 static bool send_haptic(const haptic_sample_t *samples, bool silence) {
     uint8_t report[HAPTIC_REPORT_LEN];
     haptic_report(report, g_seq++, g_haptic_counter++, samples);
+    g_sent_led = false;
     g_sent_haptic = true;
     g_sent_silence = silence;
     g_sent_reset = false;
@@ -148,11 +187,39 @@ static void haptic_tick(void) {
     }
 }
 
+static void send_led(bool clear) {
+    indicator_state_t state = clear ? (indicator_state_t){ .mask = g_led_clear, .player = 0xff } : g_led;
+    if (clear) g_led_clear = 0;
+    else {
+        state.mask = g_led_dirty;
+        g_led_dirty = 0;
+        g_led_owned |= state.mask; /* a failed request may still have reached the pad */
+    }
+    uint8_t report[TRIGGER_REPORT_LEN];
+    indicator_report(report, g_seq++, &state);
+    g_sent_led = true;
+    g_sent_led_clear = clear;
+    g_sent_haptic = g_sent_reset = false;
+    g_led_next = SDL_GetTicks() + 100;
+    g_pending = ls2_send_trigger_report(g_address, report);
+    if (!g_pending) {
+        g_led_failed = true;
+        dualsense_indicators_enable(false);
+        log_msg("indicators: LS2 send failed; LED lane disabled");
+    }
+}
+
 void dualsense_tick(void) {
     ls2_result_t result = ls2_poll();
     if (g_pending && result != LS2_PENDING) {
         g_pending = false;
-        if (g_sent_haptic) {
+        if (g_sent_led) {
+            if (result != LS2_OK) {
+                g_led_failed = true;
+                dualsense_indicators_enable(false);
+                log_msg("indicators: LS2 reply failed; LED lane disabled");
+            } else if (!g_sent_led_clear) log_probe("indicators: console light state acknowledged");
+        } else if (g_sent_haptic) {
             if (result != LS2_OK) {
                 g_haptic_failed = true;
                 dualsense_haptics_enable(false);
@@ -179,6 +246,7 @@ void dualsense_tick(void) {
         g_reset = false;
         uint8_t report[TRIGGER_REPORT_LEN];
         trigger_report(report, g_seq++, NULL);
+        g_sent_led = false;
         g_sent_haptic = false;
         g_sent_reset = true;
         g_pending = ls2_send_trigger_report(g_address, report);
@@ -190,6 +258,10 @@ void dualsense_tick(void) {
         g_haptic_live = false;
         g_haptic_tail = 0;
         send_haptic(NULL, true); /* bounded best effort; never retry a failed silence indefinitely */
+        return;
+    }
+    if (g_led_clear && g_address[0]) {
+        send_led(true);
         return;
     }
     if (!g_online && g_address[0]) {
@@ -204,6 +276,8 @@ void dualsense_tick(void) {
         g_seq = 0;
         g_haptic_counter = 0;
         g_haptic_failed = false;
+        g_led_failed = false;
+        g_led_next = SDL_GetTicks();
         g_next_send = SDL_GetTicks();
         invalidate();
         if (!ls2_open()) {
@@ -217,6 +291,7 @@ void dualsense_tick(void) {
         uint8_t report[TRIGGER_REPORT_LEN];
         trigger_report(report, g_seq++, &g_effects);
         g_dirty = false;
+        g_sent_led = false;
         g_sent_haptic = false;
         g_sent_reset = false;
         g_next_send = SDL_GetTicks() + 20;
@@ -227,6 +302,10 @@ void dualsense_tick(void) {
         }
         return;
     }
+    if (g_led_on && g_led_dirty && dualsense_indicators_ready() && (Sint32)(SDL_GetTicks() - g_led_next) >= 0) {
+        send_led(false);
+        return;
+    }
     haptic_tick();
 }
 
@@ -235,7 +314,7 @@ void dualsense_shutdown(void) {
     Uint32 deadline = SDL_GetTicks() + 600;
     do {
         dualsense_tick();
-        if (!g_pending && !g_reset && !g_haptic_stop && !g_address[0]) break;
+        if (!g_pending && !g_reset && !g_haptic_stop && !g_led_clear && !g_address[0]) break;
         SDL_Delay(2);
     } while ((Sint32)(SDL_GetTicks() - deadline) < 0);
     ls2_close();

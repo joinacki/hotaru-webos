@@ -281,6 +281,7 @@ static void build_pad(void) {
     row_toggle(add_row(SET_PAD, "Rumble / haptics", "Vibrate with in-game feedback"), &in->rumble);
     row_toggle(add_row(SET_PAD, "Touchpad", "Send finger positions to the console"), &in->touchpad);
     row_toggle(add_row(SET_PAD, "Motion sensors", "Send gyroscope and accelerometer"), &in->motion);
+    row_toggle(add_row(SET_PAD, "Controller lights", "Follow console lightbar and player LEDs"), &in->indicators);
     lv_obj_t *c = summary(SET_PAD, "CONTROLLER");
     g.pad_art_box = ctl_obj(c);
     lv_obj_set_size(g.pad_art_box, SUM_CW, 200);
@@ -562,6 +563,9 @@ static void refresh_pad(void) {
                                                       : "Send finger positions to the console");
     lv_label_set_text(g.rows[SET_PAD][2].caption, on && !input_pad_motion() ? "Motion sensors unavailable on this TV"
                                                                             : "Send gyroscope and accelerometer");
+    lv_label_set_text(g.rows[SET_PAD][3].caption, on && !dualsense_indicators_ready()
+                                                      ? "Console light control unavailable on this TV"
+                                                      : "Follow console lightbar and player LEDs");
 }
 
 static void refresh_account(void) {
