@@ -75,6 +75,9 @@ jobs:
       - name: Pinned Opus static codec round-trip regression
         run: python3 tests/baseline/test_opus_release.py
 
+      - name: Pinned MiniUPnPc static mock IGD regression
+        run: python3 tests/baseline/test_miniupnpc_release.py
+
       - name: Isolated identity and config regression
         run: python3 tests/baseline/test_identity.py
 
