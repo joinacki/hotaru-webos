@@ -63,6 +63,11 @@ jobs:
           git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
           python3 scripts/native_dependencies.py check-lvgl
 
+      - name: PSN HTTPS policy and bounded-response regression
+        run: |
+          sudo apt-get install -y libcurl4-openssl-dev openssl
+          python3 tests/baseline/test_psn_https.py
+
       - name: Native receipt and SBOM negative tests
         run: python3 tests/baseline/test_native_dependencies.py
 
