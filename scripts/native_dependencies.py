@@ -89,7 +89,8 @@ def apply_patches(name, source):
 
 def inputs():
     paths = [ROOT / p for p in ("native-dependencies.lock.json", "scripts/native_dependencies.py",
-                               "scripts/chiaki-lib-build-webos.sh", "scripts/webos-sdk.sh")]
+                               "scripts/chiaki-lib-build-webos.sh", "scripts/webos-sdk.sh",
+                               "sdk-lock.json", "scripts/sdk_lock.py", "host-python-requirements.txt")]
     for c in staged_components():
         paths.extend(patch_paths(c))
     return {str(p.relative_to(ROOT)): digest(p) for p in paths}
