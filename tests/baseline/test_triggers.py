@@ -43,7 +43,8 @@ DRIVER = r'''
 
 static Uint32 now;
 static unsigned sends, resets, cancels, opens, anonymous_opens, coil_sends, silent_coils;
-static bool deny_coils;
+static bool deny_coils, deny_led;
+static unsigned led_sends, led_clears;
 static unsigned long token, delivered_token;
 static bool pending, deny, no_reply, wrong_token, missing_library, named_refused;
 static char sent_address[18];
@@ -87,7 +88,7 @@ static void *context_new(void) { return &context; }
 static void context_unref(void *c) { assert(c == &context); }
 static const char *payload(void *m) {
     assert(m == &message);
-    return (deny || (deny_coils && last_report[0] == 0x32)) ? "{\"returnValue\":false}" : "{\"returnValue\":true}";
+    return (deny || (deny_coils && last_report[0] == 0x32) || (deny_led && last_report[0] == 0x31 && !last_report[3])) ? "{\"returnValue\":false}" : "{\"returnValue\":true}";
 }
 static unsigned long response_token(void *m) { assert(m == &message); return delivered_token; }
 static bool call(void *h, const char *uri, const char *body, bool (*cb)(void *, void *, void *),
@@ -113,7 +114,14 @@ static bool call(void *h, const char *uri, const char *body, bool (*cb)(void *, 
         last_report[i] = (uint8_t)n;
     }
     json_object_put(obj);
-    if (length == 78) {
+    if (length == 78 && !last_report[3]) {
+        assert(last_report[0] == 0x31 && last_report[2] == 0x10);
+        assert(last_report[4] == 0x04 || last_report[4] == 0x10 || last_report[4] == 0x14);
+        for (unsigned i = 5; i < 46; i++) assert(!last_report[i]);
+        for (unsigned i = 50; i < 74; i++) assert(!last_report[i]);
+        led_sends++;
+        if (!last_report[46] && !last_report[47] && !last_report[48] && !last_report[49]) led_clears++;
+    } else if (length == 78) {
         assert(last_report[0] == 0x31 && last_report[2] == 0x10 && last_report[3] == 0x0c);
         assert(last_report[4] == 0 && last_report[5] == 0 && last_report[6] == 0);
         if (!last_report[13] && !last_report[24]) resets++;
@@ -382,6 +390,113 @@ int main(void) {
     deny_coils = false;
     dualsense_shutdown();
     puts("HAPTICS_FAILURE_ISOLATION_AND_STOP=PASS");
+
+    uint8_t light[78];
+    indicator_state_t lights = { .mask = LED_RGB | LED_PLAYER, .rgb = { 12, 34, 56 }, .player = 2 };
+    indicator_report(light, 15, &lights);
+    assert(light[0] == 0x31 && light[1] == 0xf0 && light[2] == 0x10 && light[3] == 0 && light[4] == 0x14);
+    assert(light[46] == 0x35 && light[47] == 12 && light[48] == 34 && light[49] == 56);
+    for (unsigned i = 5; i < 46; i++) assert(!light[i]);
+    for (unsigned i = 50; i < 74; i++) assert(!light[i]);
+    printf("LED_HEX=");
+    for (unsigned i = 0; i < sizeof(light); i++) printf("%02x", light[i]);
+    puts("");
+    static const uint8_t masks[] = { 0x24, 0x2a, 0x35, 0x3b, 0x3f };
+    for (unsigned i = 0; i < 5; i++) {
+        lights.player = i;
+        lights.mask = LED_PLAYER;
+        indicator_report(light, 16, &lights);
+        assert(light[1] == 0 && light[4] == 0x10 && light[46] == masks[i]);
+        assert(!light[47] && !light[48] && !light[49]);
+    }
+    lights.player = 0xff;
+    indicator_report(light, 0, &lights);
+    assert(light[46] == 0);
+    printf("LED_HEX=");
+    for (unsigned i = 0; i < sizeof(light); i++) printf("%02x", light[i]);
+    puts("");
+    puts("LED_LAYOUT_PLAYER_MASKS_AND_ISOLATION=PASS");
+
+    dualsense_attach("aa:bb:cc:dd:ee:ff");
+    ticks(3);
+    assert(dualsense_indicators_ready());
+    epoch = dualsense_epoch();
+    lights = (indicator_state_t){ .mask = LED_RGB, .rgb = { 1, 2, 3 } };
+    dualsense_indicators(&lights, epoch);
+    ticks(2);
+    assert(!led_sends);
+    dualsense_indicators_enable(true);
+    lights = (indicator_state_t){ .mask = LED_PLAYER, .player = 1 };
+    dualsense_indicators(&lights, epoch);
+    ticks(1);
+    assert(led_sends == 1 && last_report[4] == 0x14 && last_report[46] == 0x2a);
+    assert(last_report[47] == 1 && last_report[48] == 2 && last_report[49] == 3);
+    dualsense_indicators(&lights, epoch);
+    ticks(6);
+    assert(led_sends == 1);
+    lights.player = 9;
+    dualsense_indicators(&lights, epoch);
+    ticks(6);
+    assert(led_sends == 1);
+    lights.player = 3;
+    dualsense_indicators(&lights, epoch - 1);
+    ticks(6);
+    assert(led_sends == 1);
+
+    lights.mask = LED_RGB;
+    lights.rgb[0] = 4;
+    lights.rgb[1] = 5;
+    lights.rgb[2] = 6;
+    dualsense_indicators(&lights, epoch);
+    triggers_before = sends;
+    dualsense_effects(&fx, epoch);
+    ticks(1);
+    assert(sends == triggers_before + 1 && last_report[3] == 0x0c);
+    ticks(1);
+    assert(led_sends == 2 && last_report[4] == 0x04 && last_report[47] == 4);
+    lights.rgb[0] = 7;
+    dualsense_indicators(&lights, epoch);
+    lights.rgb[0] = 8;
+    dualsense_indicators(&lights, epoch);
+    ticks(1);
+    assert(led_sends == 2);
+    ticks(5);
+    assert(led_sends == 3 && last_report[47] == 8);
+    puts("LED_COALESCING_RATE_EPOCH_AND_TRIGGER_PRIORITY=PASS");
+
+    dualsense_indicators_enable(false);
+    ticks(2);
+    assert(led_clears == 1 && last_report[4] == 0x14);
+    dualsense_indicators_enable(true);
+    ticks(6);
+    assert(led_sends == 5 && last_report[47] == 8 && last_report[46] == 0x2a);
+    lights.rgb[0] = 9;
+    dualsense_indicators(&lights, epoch);
+    deny_led = true;
+    ticks(7);
+    assert(!dualsense_indicators_ready() && dualsense_ready());
+    unsigned stopped_leds = led_sends;
+    dualsense_indicators_enable(true);
+    dualsense_indicators(&lights, epoch);
+    ticks(8);
+    assert(led_sends == stopped_leds);
+    triggers_before = sends;
+    fx.left[1] ^= 1;
+    dualsense_effects(&fx, epoch);
+    ticks(2);
+    assert(sends == triggers_before + 1 && last_report[3] == 0x0c);
+    deny_led = false;
+    dualsense_end_session();
+    assert(dualsense_indicators_ready());
+    unsigned before_clear = led_clears;
+    epoch = dualsense_epoch();
+    dualsense_indicators_enable(true);
+    dualsense_indicators(&lights, epoch);
+    ticks(6);
+    dualsense_end_session();
+    assert(led_clears == before_clear + 1);
+    dualsense_shutdown();
+    puts("LED_DISABLE_FAILURE_ISOLATION_AND_TEARDOWN=PASS");
     return 0;
 }
 '''
@@ -413,7 +528,13 @@ def main():
             assert len(report) == 142
             assert int.from_bytes(report[-4:], "little") == zlib.crc32(b"\xa2" + report[:-4])
         print("HAPTICS_CRC_INDEPENDENT=PASS")
-        print("\n".join(line for line in lines[2:] if not line.startswith("COIL_HEX=")))
+        led_vectors = [bytes.fromhex(line.split("=", 1)[1]) for line in lines if line.startswith("LED_HEX=")]
+        assert len(led_vectors) == 2
+        for report in led_vectors:
+            assert len(report) == 78
+            assert int.from_bytes(report[-4:], "little") == zlib.crc32(b"\xa2" + report[:-4])
+        print("LED_CRC_INDEPENDENT=PASS")
+        print("\n".join(line for line in lines[2:] if not line.startswith(("COIL_HEX=", "LED_HEX="))))
 
 
 if __name__ == "__main__":
