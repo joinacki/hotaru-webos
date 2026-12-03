@@ -13,18 +13,52 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def tar_members(raw):
+def tar_members(raw, *, policy=None):
     files = {}
+    seen = set()
+    writable_dirs = []
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as archive:
         for entry in archive:
             path = PurePosixPath(entry.name)
             require(not path.is_absolute() and ".." not in path.parts, "unsafe path")
-            require(not entry.mode & 0o6000, "privileged file")
+            require(not entry.mode & 0o7000, "privileged file")
             require(entry.isfile() or entry.isdir(), "unexpected member type")
+            name = str(path)
+            require(name not in seen, "duplicate member")
+            seen.add(name)
+            if policy == "control":
+                require(entry.isfile() and name == "control" and entry.uid == 0 and entry.gid == 0
+                        and entry.mode & 0o777 == 0o644, "unsafe control member")
+            elif policy == "data":
+                app = "usr/palm/applications/com.joinacki.hotaru.enhanced"
+                package = "usr/palm/packages/com.joinacki.hotaru.enhanced"
+                require(entry.uid == 0 and entry.gid == 5000, "unexpected payload owner")
+                if entry.isdir():
+                    ancestors = {str(p) for base in (PurePosixPath(app), PurePosixPath(package))
+                                 for p in (base, *base.parents)}
+                    require(name in ancestors - {"."} or name.startswith(app + "/"), "unexpected directory")
+                    # ares v0.7.0 deliberately emits 0777 dirs; installed LG jail
+                    # ownership/modes and writable HOME are not yet verified.
+                    if entry.mode & 0o022:
+                        require(entry.mode & 0o777 == 0o777, "unexpected writable directory mode")
+                        writable_dirs.append(name)
+                    else:
+                        require(entry.mode & 0o777 == 0o755, "unexpected directory mode")
+                else:
+                    require(name.startswith(app + "/") or name == package + "/packageinfo.json",
+                            "unexpected payload path")
+                    expected = 0o755 if name == app + "/hotaru-enhanced" else 0o644
+                    require(entry.mode & 0o777 == expected, "unsafe payload file mode: " + name)
             if entry.isfile():
                 name = str(path)
                 require(name not in files, "duplicate member")
                 files[name] = archive.extractfile(entry).read()
+    if policy == "data":
+        print("IPK_WRITABLE_DIRECTORIES=" + str(len(writable_dirs)))
+        for name in sorted(writable_dirs):
+            print("  ares-directory-mode-gap: " + name)
+        print("IPK_DIRECTORY_SECURITY=" + ("HARDWARE_REVIEW_REQUIRED" if writable_dirs else "NO_WRITABLE_DIRS_IN_ARCHIVE"))
+        print("IPK_FILE_PERMISSION_POLICY=PASS")
     return files
 
 
@@ -50,7 +84,7 @@ def outer_members(raw):
 def archive_member(files, prefix):
     matches = [v for k, v in files.items() if k.startswith(prefix + ".tar")]
     require(len(matches) == 1, "missing or duplicate " + prefix)
-    return tar_members(matches[0])
+    return tar_members(matches[0], policy=prefix)
 
 
 def validate(path):
@@ -75,7 +109,10 @@ def validate(path):
     manifests = [k for k in data if k == app + "appinfo.json" or k.endswith("/" + app + "appinfo.json")]
     require(len(manifests) == 1, "missing or duplicate app manifest")
     prefix = manifests[0].removesuffix("appinfo.json")
+    require(prefix == app, "unexpected app prefix")
     manifest = json.loads(data[manifests[0]])
+    require(manifest.get("requiredPermissions") == ["network.http", "network.https"],
+            "unexpected app permissions")
     # ares-package v0.7.0 creates one mandatory packageinfo.json outside the app.
     # Allow exactly this file, verify ownership, and reject service registration.
     package_info_path = "usr/palm/packages/" + app_id + "/packageinfo.json"
