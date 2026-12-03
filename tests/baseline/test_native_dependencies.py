@@ -24,8 +24,10 @@ class NativeInventory(unittest.TestCase):
                   build / "third_party/lvgl", stage / "include/curl", stage / "include/json-c", stage / "include/event2",
                   stage / "lib/pkgconfig", stage / "include/miniupnpc", downloads, root / "scripts", root / "patches"):
             p.mkdir(parents=True)
-        for p in ("native_dependencies.py", "chiaki-lib-build-webos.sh", "webos-sdk.sh"):
+        for p in ("native_dependencies.py", "chiaki-lib-build-webos.sh", "webos-sdk.sh", "sdk_lock.py"):
             (root / "scripts" / p).write_text(p)
+        for p in ("sdk-lock.json", "host-python-requirements.txt"):
+            (root / p).write_text(p)
         lock = {"schema": 1, "components": [
             {"name": "openssl", "version": "3.5.10", "license": "Apache-2.0",
              "url": "https://example.invalid/openssl.tar.gz", "download": "openssl.tar.gz",
@@ -184,6 +186,18 @@ class NativeInventory(unittest.TestCase):
         (self.downloads / "miniupnpc.tar.gz").write_bytes(b"wrong")
         with self.assertRaisesRegex(ValueError, "miniupnpc: source checksum mismatch"):
             native.record_stage()
+
+    def test_changed_sdk_lock(self):
+        native.record_stage()
+        (self.root / "sdk-lock.json").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "receipt mismatch"):
+            native.check_stage()
+
+    def test_changed_host_python_lock(self):
+        native.record_stage()
+        (self.root / "host-python-requirements.txt").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "receipt mismatch"):
+            native.check_stage()
 
     def test_unknown_link_archive(self):
         native.record_stage()
