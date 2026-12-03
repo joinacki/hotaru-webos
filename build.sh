@@ -13,6 +13,10 @@ ARES_BIN="${ARES_BIN:-$SDK/bin/ares-cli-rs-v0.7.0-$ares_platform}"
 [ -f "$TOOLCHAIN_DIR/environment-setup" ] || { echo "Toolchain not found at $TOOLCHAIN_DIR" >&2; exit 1; }
 [ -x "$ARES_BIN/ares-package" ] || { echo "ares-package not found at $ARES_BIN" >&2; exit 1; }
 
+# Verify the actual installation paths before sourcing or executing SDK tools.
+python3 "$SCRIPT_DIR/scripts/sdk_lock.py" check sdk "$TOOLCHAIN_DIR"
+python3 "$SCRIPT_DIR/scripts/sdk_lock.py" check ares "$ARES_BIN"
+
 # LVGL is not vendored in git; fetch the pinned tag on first build.
 if [ ! -f "$SCRIPT_DIR/third_party/lvgl/lvgl.h" ]; then
     echo "Fetching LVGL v8.3.11..."
