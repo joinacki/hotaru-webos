@@ -34,3 +34,9 @@ Sources: https://github.com/libevent/libevent/releases/tag/release-2.1.13-stable
 Use the official Xiph release archive and published SHA256. Keep static/PIC build, explicitly disable optional DRED, deep PLC, OSCE and OSCE training data; preserve ordinary Opus codec and existing sample-rate/channel semantics. Check staged pkg-config version, source checksum, and static host codec round-trip (48 kHz stereo, 20 ms frames, packet loss concealment and recovery). No independent signature verification; TV audio performance and latency remain hardware gates. No merge or release.
 
 Source: https://opus-codec.org/news/
+
+## Round 6 — MiniUPnPc 2.3.5
+
+Use the official 2026-11-16 release archive, SHA256 recorded by FreeBSD Ports. Preserve static-only build, no samples/tests installed. Pinned libchiaki already selects the seven-argument UPNP_GetValidIGD for API >=18; 2.3.5 advertises API 21. Keep existing acceptance of status 1 only: the previous 2.2.7 implementation also required a non-reserved WAN address for status 1. No modification of libchiaki or live router settings. Check staged software and API versions, source hashes and receipt. Host test uses actual static archive against a loopback-only fake IGD and exercises XML/SOAP plus public/private/disconnected status classification, not live discovery or port mapping. Hardware NAT/hole-punch and PSN regression still required. No independent signature verification. No merge or release.
+
+Sources: https://miniupnp.tuxfamily.org/files/ ; https://cgit.freebsd.org/ports/commit/net?id=34cd89a10d4454ed47d6644384170ee8ec6f1b7f ; https://github.com/chiaki-ng/chiaki-ng/blob/43728af2e639fecb8a7af1cd68c29820a40de973/lib/src/remote/holepunch.c
