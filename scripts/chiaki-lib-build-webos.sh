@@ -197,11 +197,12 @@ build_jsonc() {
 
 # ── miniupnpc ───────────────────────────────────────────────────────────────────
 build_miniupnpc() {
-    local v=2.2.7
+    local v
+    v="$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value miniupnpc version)"
     need miniupnpc "$STAGING/lib/libminiupnpc.a" || return 0
     log "miniupnpc $v"
     fetch "miniupnpc-$v.tar.gz" "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value miniupnpc sha256)" \
-        "https://miniupnp.tuxfamily.org/files/miniupnpc-$v.tar.gz" \
+        "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value miniupnpc url)" \
         "https://distfiles.macports.org/miniupnpc/miniupnpc-$v.tar.gz" \
         "https://mse.uk.distfiles.macports.org/miniupnpc/miniupnpc-$v.tar.gz"
     unpack "miniupnpc-$v.tar.gz" "miniupnpc-$v"
@@ -446,7 +447,7 @@ stage_licenses() {
     lic openssl "$WORK/src/openssl-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value openssl version)/LICENSE.txt"
     lic opus "$WORK/src/opus-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value opus version)/COPYING"
     lic json-c "$WORK/src/json-c-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value json-c version)/COPYING"
-    lic miniupnpc "$WORK"/src/miniupnpc-*/LICENSE
+    lic miniupnpc "$WORK/src/miniupnpc-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value miniupnpc version)/LICENSE"
     lic libevent "$WORK/src/libevent-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value libevent version)-stable/LICENSE"
     lic curl "$CURL_SOURCE/COPYING"
     lic nanopb "$CHIAKI_NG/third-party/nanopb/LICENSE.txt"
