@@ -10,3 +10,9 @@ Sources:
 - https://openssl-library.org/source/
 - https://openssl-library.org/roadmap/
 - https://github.com/openssl/openssl/releases/tag/openssl-3.5.10
+
+## Round 2 — curl 8.23.0 candidate
+
+Update curl 8.11.1 to 8.23.0 (2026-10-14). Use the official release tar.xz with SHA256 pinned from Buildroot's published PGP-verified release hash; this pipeline does not independently verify the PGP signature. The original chiaki-ng gitlink and nested curl checkout remain unchanged, but the nested checkout is not compiled: the build copy points to the verified release source. Preserve static OpenSSL, HTTP(S)/WS(S), CA bundle/path, original optional dependency policy and webOS ABI. Stage matching curl headers and license; verify source hash, header version and linked archive receipt. Rebuild chiaki CMake tree if curl source hash changes. Hardware PSN/TLS/WebSocket acceptance still required. No merge or release.
+
+Sources: https://curl.se/docs/changes.html and https://lists.busybox.net/pipermail/buildroot/2026-October/814216.html
