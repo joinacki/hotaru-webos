@@ -93,6 +93,11 @@ static void resolve_path(void) {
     }
     /* Reject trailing slashes so O_NOFOLLOW applies to the actual directory. */
     while (n > 1 && g_dir[n - 1] == '/') g_dir[--n] = '\0';
+    if (n == 1 || strstr(g_dir, "/../") || strstr(g_dir, "/./") || !strcmp(g_dir + n - 2, "/.") ||
+        (n >= 3 && !strcmp(g_dir + n - 3, "/.."))) {
+        log_event(LOG_ERR, "CONFIG", "Invalid configuration directory; persistence disabled");
+        return;
+    }
     snprintf(g_path, sizeof(g_path), "%s/" FILE_NAME, g_dir);
     g_dirfd = open_private_dir(g_dir);
     if (g_dirfd < 0) log_event(LOG_ERR, "CONFIG", "Unsafe or unavailable configuration directory; persistence disabled");
@@ -106,7 +111,7 @@ static bool destination_safe(void) {
     struct stat st;
     if (g_dirfd < 0) return false;
     if (fstatat(g_dirfd, FILE_NAME, &st, AT_SYMLINK_NOFOLLOW) != 0) return errno == ENOENT;
-    return private_file(&st);
+    return private_file(&st) && st.st_size <= CONFIG_MAX_BYTES;
 }
 
 const char *config_path(void) {
