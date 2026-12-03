@@ -32,6 +32,7 @@ bool gamepad_get(input_pad_t *out);               /* state for the session (chor
 void gamepad_streaming(bool on);                  /* streaming starts: hide the buttons held right now until released */
 void gamepad_rumble(uint8_t left, uint8_t right); /* FF_RUMBLE (no-op without FF support) */
 bool gamepad_can_rumble(void);                    /* the node takes FF_RUMBLE */
+bool gamepad_can_motion(void);
 bool gamepad_can_touch(void);                     /* the node reports touchpad touches (ABS_MT_*) */
 
 #endif

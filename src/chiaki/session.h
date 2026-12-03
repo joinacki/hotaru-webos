@@ -47,6 +47,7 @@
 #include "../config/config.h"
 #include "../input/trigger_report.h"
 #include "../input/touchpad.h"
+#include "../input/motion_sensor.h"
 
 /* an OAuth authorization code (or the redirect URL around it) is long: chiaki-ng keeps no limit either */
 #define SESSION_PSN_CODE_MAX 1024
@@ -99,6 +100,7 @@ typedef struct {
     uint16_t touch_x, touch_y; /* first active contact, retained for diagnostics */
     touch_contact_t touches[TOUCH_CONTACTS];
     bool touch_normalized;
+    motion_batch_t motion;
 } session_pad_t;
 
 bool session_available(void); /* true when the real libchiaki backend is linked */

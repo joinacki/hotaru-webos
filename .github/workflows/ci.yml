@@ -68,6 +68,12 @@ jobs:
       - name: Touchpad sibling and two-contact protocol tests
         run: python3 tests/baseline/test_touchpad.py
 
+      - name: Motion sensor and real libchiaki fusion tests
+        run: |
+          git submodule update --init chiaki-ng
+          test "$(git -C chiaki-ng rev-parse HEAD)" = 43728af2e639fecb8a7af1cd68c29820a40de973
+          python3 tests/baseline/test_motion.py
+
       - name: Host tests
         run: tests/host/run.sh
 
@@ -131,7 +137,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
         with:
-          name: hotaru-enhanced-m3-experimental
+          name: hotaru-enhanced-m4-experimental
           path: |
             dist/com.joinacki.hotaru.enhanced_*.ipk
             dist/com.joinacki.hotaru.enhanced_*.ipk.sha256

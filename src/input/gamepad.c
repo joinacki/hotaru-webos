@@ -27,6 +27,7 @@
 #include "input_internal.h"
 #include "dualsense.h"
 #include "touchpad_device.h"
+#include "motion_device.h"
 
 #define DS4_CROSS    0x131
 #define DS4_CIRCLE   0x132
@@ -524,6 +525,7 @@ bool gamepad_try_acquire(void) {
         g_pad_seen = true;
         g_touch_click_hidden = false;
         if (g_layout == LAYOUT_STD && !g_can_touch) touchpad_device_select(fd, INPUT_DIR);
+        if (g_layout == LAYOUT_STD) motion_device_select(fd, INPUT_DIR);
 #ifdef EVIOCGUNIQ
         struct input_id trigger_id = { 0 };
         char address[19] = { 0 };
@@ -550,6 +552,7 @@ static void gamepad_lost(const char *why) {
     if (g_pad_fd < 0) return;
     dualsense_detach();
     touchpad_device_close();
+    motion_device_close();
     g_touch_click_hidden = false;
     ioctl(g_pad_fd, EVIOCGRAB, 0);
     close(g_pad_fd);
@@ -669,6 +672,7 @@ static bool chord_delayed(int i, Uint32 now) {
 }
 
 void gamepad_streaming(bool on) {
+    motion_device_flush();
     if (!on) return;
     g_chord.hidden = g_pad.buttons;
     g_touch_click_hidden = touchpad_device_ready() && touchpad_device_state()->click;
@@ -785,10 +789,12 @@ void gamepad_tick(void) {
         gamepad_lost(n == 0 ? "end of stream" : strerror(errno));
         return;
     }
+    bool motion_before = motion_device_ready();
+    motion_device_tick(now);
     bool touch_before = touchpad_device_ready();
     touchpad_device_tick(now);
     if (!touchpad_device_state()->click) g_touch_click_hidden = false;
-    if (touch_before != touchpad_device_ready()) notify_state();
+    if (touch_before != touchpad_device_ready() || motion_before != motion_device_ready()) notify_state();
     if (g_in.streaming) return; /* no scrolling or key repeat: the pad is the console's */
     float dt = g_last_tick ? (float)(now - g_last_tick) / 1000.0f : 0.0f;
     g_last_tick = now;
@@ -835,6 +841,7 @@ bool gamepad_get(input_pad_t *out) {
     out->right_x = axis_i16(&g_rx);
     out->right_y = axis_i16(&g_ry);
     memset(out->touches, 0, sizeof(out->touches));
+    motion_device_take(SDL_GetTicks(), &out->motion);
     out->touch_normalized = touchpad_device_ready();
     out->touch_down = false;
     out->touch_x = out->touch_y = 0;
@@ -885,6 +892,7 @@ static void ff_upload(uint8_t left, uint8_t right) {
 }
 
 bool gamepad_can_rumble(void) { return g_pad_fd >= 0 && g_can_rumble; }
+bool gamepad_can_motion(void) { return g_pad_fd >= 0 && motion_device_ready(); }
 bool gamepad_can_touch(void) { return g_pad_fd >= 0 && (g_can_touch || touchpad_device_ready()); }
 
 void gamepad_rumble(uint8_t left, uint8_t right) {

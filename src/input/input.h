@@ -27,6 +27,7 @@
 #include <lvgl.h>
 
 #include "touchpad.h"
+#include "motion_sensor.h"
 
 typedef enum { PAD_NONE, PAD_ONLINE, PAD_OFFLINE } pad_state_t;
 
@@ -65,6 +66,7 @@ typedef struct {
     uint16_t touch_x, touch_y; /* first active contact, retained for diagnostics */
     touch_contact_t touches[TOUCH_CONTACTS];
     bool touch_normalized;
+    motion_batch_t motion;
 } input_pad_t;
 
 #define PAD_CHORD_MS 100 /* how late Share/Options reach the console while streaming */
@@ -102,6 +104,7 @@ bool input_pad_battery(int *pct);
 bool input_pad_rumbles(void); /* the attached controller can rumble on this TV (on webOS 6 a DualSense cannot) */
 /* Coordinates available on the main pad node or the matched Bluetooth sibling. */
 bool input_pad_touches(void);
+bool input_pad_motion(void);
 
 /* While a session streams the pad drives the console, not the UI: its keys and scrolling
  * stop and the raw state is read with input_pad_get(). Set by ui.c on a

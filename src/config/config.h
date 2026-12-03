@@ -59,6 +59,7 @@ typedef struct {
 typedef struct {
     bool rumble;   /* the console's rumble reaches the pad */
     bool touchpad; /* touches on the pad's touchpad reach the console (its click always does) */
+    bool motion;   /* calibrated gyro and accelerometer reach the console */
 } input_settings_t;
 
 typedef struct {

@@ -44,6 +44,7 @@
 #include <chiaki/audioreceiver.h>
 #include <chiaki/common.h>
 #include <chiaki/controller.h>
+#include "motion_fusion.h"
 #include <chiaki/discovery.h>
 #include <chiaki/discoveryservice.h>
 #include <chiaki/log.h>
@@ -91,6 +92,8 @@ static bool g_session_active;
 static config_host_t g_host;
 static session_pad_t g_last_pad; /* last pad state, for tests/diagnostics */
 static touch_wire_t g_touch_wire;
+static motion_fusion_t g_motion_fusion;
+static SDL_atomic_t g_motion_recenter;
 static session_event_t g_sessq[EV_QUEUE];
 static unsigned g_sess_head, g_sess_tail;
 static session_event_t g_trigger_latest;
@@ -398,6 +401,9 @@ static void session_event_cb(ChiakiEvent *event, void *user) {
             ev.rumble_left = event->rumble.left;
             ev.rumble_right = event->rumble.right;
             break;
+        case CHIAKI_EVENT_MOTION_RESET:
+            SDL_AtomicSet(&g_motion_recenter, 1);
+            return;
         case CHIAKI_EVENT_TRIGGER_EFFECTS:
             ev.type = SESSION_EV_TRIGGER;
             ev.pad_epoch = dualsense_epoch();
@@ -731,6 +737,8 @@ bool session_start(const config_host_t *host, const stream_settings_t *stream) {
     lib_init();
     if (g_session_active || g_psn_connect_active || !host || !stream) return false;
     memset(&g_touch_wire, 0, sizeof(g_touch_wire));
+    motion_fusion_reset(&g_motion_fusion);
+    SDL_AtomicSet(&g_motion_recenter, 0);
     bool enable_dualsense = host->is_ps5 && dualsense_ready();
     if (g_lock) SDL_LockMutex(g_lock);
     g_trigger_pending = false;
@@ -926,6 +934,8 @@ void session_set_pad(const session_pad_t *pad) {
         st.touches[i].id = (int8_t)touch->id;
     }
     st.touch_id_next = g_touch_wire.next_id;
+    bool recenter = SDL_AtomicCAS(&g_motion_recenter, 1, 0);
+    motion_fusion_apply(&g_motion_fusion, &pad->motion, recenter, &st);
     chiaki_session_set_controller_state(&g_session, &st);
 }
 

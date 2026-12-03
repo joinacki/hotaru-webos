@@ -280,6 +280,7 @@ static void build_pad(void) {
     input_settings_t *in = &config_get()->input;
     row_toggle(add_row(SET_PAD, "Rumble / haptics", "Vibrate with in-game feedback"), &in->rumble);
     row_toggle(add_row(SET_PAD, "Touchpad", "Send finger positions to the console"), &in->touchpad);
+    row_toggle(add_row(SET_PAD, "Motion sensors", "Send gyroscope and accelerometer"), &in->motion);
     lv_obj_t *c = summary(SET_PAD, "CONTROLLER");
     g.pad_art_box = ctl_obj(c);
     lv_obj_set_size(g.pad_art_box, SUM_CW, 200);
@@ -559,6 +560,9 @@ static void refresh_pad(void) {
     lv_label_set_text(g.rows[SET_PAD][1].caption, on && !input_pad_touches()
                                                       ? "Its touches do not reach the console on this TV"
                                                       : "Send finger positions to the console");
+    lv_label_set_text(g.rows[SET_PAD][2].caption, on && !input_pad_motion()
+                                                      ? "Motion sensors unavailable on this TV"
+                                                      : "Send gyroscope and accelerometer");
 }
 
 static void refresh_account(void) {

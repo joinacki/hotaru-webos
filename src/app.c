@@ -1183,6 +1183,7 @@ void app_tick(void) {
                 sp.left_y = ip.left_y;
                 sp.right_x = ip.right_x;
                 sp.right_y = ip.right_y;
+                if (config_get()->input.motion) sp.motion = ip.motion;
                 if (config_get()->input.touchpad) { /* the click is a button: it always goes */
                     sp.touch_down = ip.touch_down;
                     sp.touch_x = ip.touch_x;
