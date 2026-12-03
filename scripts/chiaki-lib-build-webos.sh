@@ -16,7 +16,8 @@
 # staging; chiaki (with chiaki-ng's own curl, jerasure, gf-complete and nanopb) is an incremental build.
 #
 # OpenSSL, Opus, json-c, miniupnpc and libevent are cross-built from their release tarballs, with workarounds for
-# the TV's old glibc; curl, jerasure, gf-complete and nanopb come from chiaki-ng's own submodules. Only libchiaki
+# the TV's old glibc; curl is a separately pinned release archive; jerasure, gf-complete and nanopb
+# come from chiaki-ng's own submodules. Only libchiaki
 # is built: no GUI or CLI.
 set -euo pipefail
 
@@ -251,6 +252,9 @@ EOF
 # The submodule stays pristine: the build reads a copy of chiaki-ng's CMake + lib/ with the
 # third-party submodules symlinked in. Patched files are only rewritten when their content changes.
 CHIAKI_SRC="$WORK/chiaki-src"
+CURL_VERSION="$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value curl version)"
+CURL_SOURCE="$WORK/src/curl-$CURL_VERSION"
+CURL_SHA256="$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value curl sha256)"
 
 patch_copy() { # relpath perl-substitution grep-pattern why
     local rel="$1" expr="$2" pattern="$3" why="$4" dst="$CHIAKI_SRC/$1"
@@ -267,10 +271,10 @@ patch_copy() { # relpath perl-substitution grep-pattern why
 
 sync_chiaki_src() {
     local d f
-    for f in curl/CMakeLists.txt nanopb/CMakeLists.txt jerasure/src/jerasure.c gf-complete/src/gf.c; do
+    for f in nanopb/CMakeLists.txt jerasure/src/jerasure.c gf-complete/src/gf.c; do
         if [ ! -f "$CHIAKI_NG/third-party/$f" ]; then
             git -C "$CHIAKI_NG" submodule update --init \
-                third-party/curl third-party/gf-complete third-party/jerasure third-party/nanopb
+                third-party/gf-complete third-party/jerasure third-party/nanopb
             break
         fi
     done
@@ -278,7 +282,11 @@ sync_chiaki_src() {
     rsync -a "$CHIAKI_NG/CMakeLists.txt" "$CHIAKI_SRC/CMakeLists.txt"
     rsync -a --delete "$CHIAKI_NG/cmake/" "$CHIAKI_SRC/cmake/"
     rsync -a "$CHIAKI_NG/third-party/CMakeLists.txt" "$CHIAKI_SRC/third-party/CMakeLists.txt"
-    for d in curl gf-complete jerasure nanopb; do
+    fetch "curl-$CURL_VERSION.tar.xz" "$CURL_SHA256" \
+        "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value curl url)"
+    unpack "curl-$CURL_VERSION.tar.xz" "curl-$CURL_VERSION"
+    ln -sfn "$CURL_SOURCE" "$CHIAKI_SRC/third-party/curl"
+    for d in gf-complete jerasure nanopb; do
         ln -sfn "$CHIAKI_NG/third-party/$d" "$CHIAKI_SRC/third-party/$d"
     done
     rsync -a --delete --exclude=/src/thread.c --exclude=/src/common.c "$CHIAKI_NG/lib/" "$CHIAKI_SRC/lib/"
@@ -303,7 +311,8 @@ CHIAKI_BUILD="$WORK/build/chiaki"
 build_chiaki() {
     log "libchiaki (chiaki-ng $(git -C "$CHIAKI_NG" rev-parse --short HEAD))"
     sync_chiaki_src
-    if rebuild_requested chiaki; then
+    if rebuild_requested chiaki || [ ! -f "$CHIAKI_BUILD/curl-source.sha256" ] ||
+        [ "$(cat "$CHIAKI_BUILD/curl-source.sha256")" != "$CURL_SHA256" ]; then
         rm -rf "$CHIAKI_BUILD"
     fi
     # curl: chiaki-ng builds it HTTP(S)/WS(S)-only with WebSockets (holepunch.c uses curl_ws_*); every
@@ -328,12 +337,15 @@ build_chiaki() {
         -DCHIAKI_LIB_ENABLE_MBEDTLS=OFF -DCHIAKI_LIB_ENABLE_OPUS=ON \
         -DCHIAKI_USE_SYSTEM_JERASURE=OFF -DCHIAKI_USE_SYSTEM_NANOPB=OFF -DCHIAKI_USE_SYSTEM_CURL=OFF \
         -Dnanopb_BUILD_GENERATOR=OFF \
+        -DBUILD_CURL_EXE=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_TESTING=OFF \
+        -DHTTP_ONLY=ON -DENABLE_WEBSOCKETS=ON -DCURL_USE_OPENSSL=ON \
         -DCURL_ZLIB=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DUSE_NGHTTP2=OFF -DUSE_LIBIDN2=OFF \
         -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF -DCURL_USE_LIBSSH=OFF -DCURL_USE_GSSAPI=OFF \
         -DENABLE_ARES=OFF -DCURL_DISABLE_LDAP=ON -DCURL_USE_PKGCONFIG=OFF \
         -DCURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt -DCURL_CA_PATH=/etc/ssl/certs -DCURL_CA_FALLBACK=ON \
         -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF -DENABLE_CURL_MANUAL=OFF -DPICKY_COMPILER=OFF
     cmake --build "$CHIAKI_BUILD" -j"$JOBS" --target chiaki-lib jerasure gf_complete protobuf-nanopb-static libcurl_static
+    printf '%s\n' "$CURL_SHA256" > "$CHIAKI_BUILD/curl-source.sha256"
 }
 
 # ── Staging install for chiaki + its in-tree deps ───────────────────────────────
@@ -352,7 +364,7 @@ stage_chiaki() {
     rsync -a "$CHIAKI_BUILD/lib/include/chiaki/config.h" "$STAGING/include/chiaki/config.h"
     # curl headers too, for app-side HTTPS (the PSN token exchange) against the same libcurl
     mkdir -p "$STAGING/include/curl"
-    rsync -a --delete --include='*.h' --exclude='*' "$CHIAKI_NG/third-party/curl/include/curl/" "$STAGING/include/curl/"
+    rsync -a --delete --include='*.h' --exclude='*' "$CURL_SOURCE/include/curl/" "$STAGING/include/curl/"
     for a in libchiaki.a libcurl.a libjerasure.a libgf_complete.a libprotobuf-nanopb.a; do
         stage_archive "$a"
     done
@@ -431,7 +443,7 @@ stage_licenses() {
     lic json-c "$WORK"/src/json-c-*/COPYING
     lic miniupnpc "$WORK"/src/miniupnpc-*/LICENSE
     lic libevent "$WORK"/src/libevent-*/LICENSE
-    lic curl "$CHIAKI_NG/third-party/curl/COPYING"
+    lic curl "$CURL_SOURCE/COPYING"
     lic nanopb "$CHIAKI_NG/third-party/nanopb/LICENSE.txt"
     lic jerasure "$CHIAKI_NG/third-party/jerasure/COPYING"
     lic gf-complete "$CHIAKI_NG/third-party/gf-complete/COPYING"
