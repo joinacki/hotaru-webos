@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HOST_PYTHON="$(command -v python3.12)"
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$SCRIPT_DIR" show -s --format=%ct HEAD)}"
+umask 022
 SDK="${WEBOS_SDK:-$HOME/webos-sdk}"
 TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-$SDK/arm-webos-linux-gnueabi_sdk-buildroot}"
 case "$(uname -s)-$(uname -m)" in
@@ -46,8 +49,11 @@ cmake -S "$SCRIPT_DIR" -B "$BUILD" -G "Unix Makefiles" \
     -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_DIR/share/buildroot/toolchainfile.cmake" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCHIAKI_LIB_STAGING="$CHIAKI_STAGING"
+cmake --build "$BUILD" --target lvgl -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
+"$HOST_PYTHON" "$SCRIPT_DIR/scripts/reproducible_archives.py" lvgl "$BUILD"
 cmake --build "$BUILD" --target hotaru -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
 cmake --build "$BUILD" --target hotaru-package
+"$HOST_PYTHON" "$SCRIPT_DIR/scripts/reproducible_archives.py" ipk "$SCRIPT_DIR/dist" "$SCRIPT_DIR/appinfo.json"
 
 echo
 echo "== built =="
