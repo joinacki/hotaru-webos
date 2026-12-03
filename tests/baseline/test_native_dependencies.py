@@ -21,7 +21,8 @@ class NativeInventory(unittest.TestCase):
         stage, build = root / "out/chiaki-lib-staging", root / "out/build"
         downloads = root / "out/chiaki-lib-build/downloads"
         for p in (stage / "lib", stage / "include/openssl", build / "CMakeFiles/hotaru.dir",
-                  build / "third_party/lvgl", stage / "include/curl", downloads, root / "scripts"):
+                  build / "third_party/lvgl", stage / "include/curl", stage / "include/json-c",
+                  downloads, root / "scripts", root / "patches"):
             p.mkdir(parents=True)
         for p in ("native_dependencies.py", "chiaki-lib-build-webos.sh", "webos-sdk.sh"):
             (root / "scripts" / p).write_text(p)
@@ -32,22 +33,30 @@ class NativeInventory(unittest.TestCase):
             {"name": "curl", "version": "8.23.0", "license": "curl",
              "url": "https://example.invalid/curl.tar.xz", "download": "curl.tar.xz",
              "sha256": hashlib.sha256(b"curl source").hexdigest(), "archives": ["libcurl.a"]},
+            {"name": "json-c", "version": "0.19", "license": "MIT",
+             "url": "https://example.invalid/json-c.tar.gz", "download": "json-c.tar.gz",
+             "sha256": hashlib.sha256(b"json-c source").hexdigest(), "archives": ["libjson-c.a"],
+             "patches": [{"path": "patches/json-c.patch", "commit": "b" * 40,
+                          "sha256": hashlib.sha256(b"patch").hexdigest()}]},
             {"name": "lvgl", "version": "8.3.11", "license": "MIT", "path": "third_party/lvgl",
              "commit": "a" * 40, "archives": ["liblvgl.a"]}]}
         (root / "native-dependencies.lock.json").write_text(json.dumps(lock))
         (downloads / "openssl.tar.gz").write_bytes(b"source")
         (downloads / "curl.tar.xz").write_bytes(b"curl source")
         (stage / "include/curl/curlver.h").write_text('#define LIBCURL_VERSION "8.23.0"\n')
-        for a in ("libssl.a", "libcrypto.a", "libcurl.a"):
+        (downloads / "json-c.tar.gz").write_bytes(b"json-c source")
+        (root / "patches/json-c.patch").write_bytes(b"patch")
+        (stage / "include/json-c/json_c_version.h").write_text('#define JSON_C_VERSION "0.19"\n')
+        for a in ("libssl.a", "libcrypto.a", "libcurl.a", "libjson-c.a"):
             (stage / "lib" / a).write_bytes(b"!<arch>\nexample")
         (stage / "include/openssl/opensslv.h").write_text(
             "# define OPENSSL_VERSION_MAJOR 3\n# define OPENSSL_VERSION_MINOR 5\n# define OPENSSL_VERSION_PATCH 10\n")
-        (stage / "link.txt").write_text("@STAGING@/lib/libssl.a @STAGING@/lib/libcrypto.a @STAGING@/lib/libcurl.a -lm")
+        (stage / "link.txt").write_text("@STAGING@/lib/libssl.a @STAGING@/lib/libcrypto.a @STAGING@/lib/libcurl.a @STAGING@/lib/libjson-c.a -lm")
         (build / "third_party/lvgl/liblvgl.a").write_bytes(b"!<arch>\nlvgl")
         (build / "hotaru-enhanced").write_bytes(b"binary")
         (root / "appinfo.json").write_text('{"id":"com.joinacki.hotaru.enhanced","version":"0.3.99"}')
         self.link = build / "CMakeFiles/hotaru.dir/link.txt"
-        self.link.write_text(f"cc {stage}/lib/libssl.a {stage}/lib/libcrypto.a {stage}/lib/libcurl.a third_party/lvgl/liblvgl.a -lm")
+        self.link.write_text(f"cc {stage}/lib/libssl.a {stage}/lib/libcrypto.a {stage}/lib/libcurl.a {stage}/lib/libjson-c.a third_party/lvgl/liblvgl.a -lm")
         self.ipk = root / "dist.ipk"
         self.ipk.write_bytes(b"ipk")
         self.root, self.stage, self.downloads = root, stage, downloads
@@ -63,7 +72,10 @@ class NativeInventory(unittest.TestCase):
         native.record_stage()
         native.sbom(self.ipk)
         b = json.loads((self.root / "dist/native-sbom.cdx.json").read_text())
-        self.assertEqual(len(b["components"]), 3)
+        self.assertEqual(len(b["components"]), 4)
+        jsonc = next(c for c in b["components"] if c["name"] == "json-c")
+        self.assertIn({"name": "hotaru:patch:" + "b" * 40 + ":sha256",
+                       "value": hashlib.sha256(b"patch").hexdigest()}, jsonc["properties"])
         curl = next(c for c in b["components"] if c["name"] == "curl")
         self.assertEqual(curl["version"], "8.23.0")
         self.assertTrue(any(p["name"] == "hotaru:source:sha256" for p in curl["properties"]))
@@ -102,6 +114,17 @@ class NativeInventory(unittest.TestCase):
         (self.downloads / "curl.tar.xz").write_bytes(b"wrong")
         with self.assertRaisesRegex(ValueError, "curl: source checksum mismatch"):
             native.record_stage()
+
+    def test_wrong_jsonc_header(self):
+        (self.stage / "include/json-c/json_c_version.h").write_text('#define JSON_C_VERSION "0.17"\n')
+        with self.assertRaisesRegex(ValueError, "json-c staged header version mismatch"):
+            native.record_stage()
+
+    def test_modified_jsonc_patch(self):
+        native.record_stage()
+        (self.root / "patches/json-c.patch").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "json-c: patch checksum mismatch"):
+            native.check_stage()
 
     def test_unknown_link_archive(self):
         native.record_stage()
