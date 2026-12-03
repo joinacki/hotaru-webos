@@ -163,18 +163,20 @@ build_openssl() {
 
 # ── Opus ────────────────────────────────────────────────────────────────────────
 build_opus() {
-    local v=1.4 b
+    local v b
+    v="$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value opus version)"
     need opus "$STAGING/lib/libopus.a" || return 0
     log "Opus $v"
     fetch "opus-$v.tar.gz" "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value opus sha256)" \
-        "https://downloads.xiph.org/releases/opus/opus-$v.tar.gz" \
+        "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value opus url)" \
         "https://github.com/xiph/opus/releases/download/v$v/opus-$v.tar.gz"
     unpack "opus-$v.tar.gz" "opus-$v"
     b="$(fresh_build_dir opus)"
     (
         cd "$b"
         "$WORK/src/opus-$v/configure" --host="$TARGET" --prefix="$STAGING" --libdir="$STAGING/lib" \
-            --enable-static --disable-shared --with-pic --disable-doc --disable-extra-programs
+            --enable-static --disable-shared --with-pic --disable-doc --disable-extra-programs \
+            --disable-dred --disable-deep-plc --disable-osce --disable-osce-training-data
         make -j"$JOBS"
         make install
     )
@@ -442,7 +444,7 @@ stage_licenses() {
     }
     lic chiaki-ng "$CHIAKI_NG/COPYING"
     lic openssl "$WORK/src/openssl-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value openssl version)/LICENSE.txt"
-    lic opus "$WORK"/src/opus-*/COPYING
+    lic opus "$WORK/src/opus-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value opus version)/COPYING"
     lic json-c "$WORK/src/json-c-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value json-c version)/COPYING"
     lic miniupnpc "$WORK"/src/miniupnpc-*/LICENSE
     lic libevent "$WORK/src/libevent-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value libevent version)-stable/LICENSE"
