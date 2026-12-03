@@ -356,6 +356,8 @@ jobs:
         run: python3 tests/baseline/test_reproducibility.py
       - name: Archive envelope determinism and identity tests
         run: python3 tests/baseline/test_reproducible_archives.py
+      - name: Native advisory identity and API negative tests
+        run: python3 tests/baseline/test_native_osv_advisories.py
 
   native-sbom:
     name: Native SBOM vulnerability coverage
@@ -392,6 +394,16 @@ jobs:
           echo "$RUNNER_TEMP/trivy-bin" >> "$GITHUB_PATH"
       - name: Scan actual native SBOM and measure recognition
         run: python3 scripts/native_sbom_coverage.py "$RUNNER_TEMP/native-sbom-input" "$RUNNER_TEMP/native-sbom-reports"
+      - name: Query OSV native source commits with positive control
+        run: python3 scripts/native_osv_advisories.py "$RUNNER_TEMP/native-sbom-input" "$RUNNER_TEMP/native-sbom-reports"
+      - name: Upload OSV native advisory report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-osv-advisory-report
+          path: ${{ runner.temp }}/native-sbom-reports/osv-native-advisories.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: Upload native vulnerability coverage report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
