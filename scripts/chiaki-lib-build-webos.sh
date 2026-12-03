@@ -233,29 +233,17 @@ build_libevent() {
 setup_host_tools() {
     PYENV="$WORK/pyenv"
     local requirements="$ROOT/host-python-requirements.txt"
-    host_python_matches() {
-        "$PYENV/bin/python3" - "$requirements" <<'PY'
-from importlib.metadata import version
-from pathlib import Path
-import sys
-for line in Path(sys.argv[1]).read_text().splitlines():
-    if not line or line.startswith("#"):
-        continue
-    name, expected = line.split("==")
-    if version(name) != expected:
-        raise SystemExit("host Python dependency mismatch: " + name)
-import google.protobuf, grpc_tools
-PY
-    }
-    if ! host_python_matches >/dev/null 2>&1; then
-        log "host Python venv (exact generator dependency versions)"
-        rm -rf "$PYENV"
-        "$HOST_PYTHON" -m venv "$PYENV"
-        "$PYENV/bin/pip" --isolated install -q --disable-pip-version-check \
-            --index-url https://pypi.org/simple --only-binary=:all: --no-deps \
-            --report "$WORK/host-python-install.json" -r "$requirements"
-    fi
-    host_python_matches
+    local generator_python
+    generator_python="$(command -v python3.12)" || die "CPython 3.12 required for pinned generator wheels"
+    "$generator_python" -c 'import sys; assert sys.implementation.name == "cpython" and sys.version_info[:2] == (3, 12)'
+    # Never adopt an older version-only venv. Every actual native build installs hash-pinned wheels.
+    log "host Python venv (SHA256-locked generator wheels)"
+    rm -rf "$PYENV"
+    "$generator_python" -m venv "$PYENV"
+    "$PYENV/bin/pip" --isolated install -q --disable-pip-version-check \
+        --index-url https://pypi.org/simple --only-binary=:all: --no-deps --no-cache-dir \
+        --require-hashes --report "$WORK/host-python-install.json" -r "$requirements"
+    "$PYENV/bin/python3" "$ROOT/scripts/host_python_lock.py" "$requirements" "$WORK/host-python-install.json"
     "$PYENV/bin/pip" check
     "$PYENV/bin/python3" --version
     "$PYENV/bin/pip" freeze --all
