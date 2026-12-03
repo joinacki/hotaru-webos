@@ -3,6 +3,23 @@
 
 #include <linux/input.h>
 
+/* Older webOS SDK headers omit newer evdev UAPI names, although the C5
+ * kernel implements these ioctls. The Linux ABI values are stable. */
+#ifdef HOTARU_HAVE_NDL
+#ifndef EVIOCGPROP
+#define EVIOCGPROP(len) _IOC(_IOC_READ, 'E', 0x09, len)
+#endif
+#ifndef INPUT_PROP_ACCELEROMETER
+#define INPUT_PROP_ACCELEROMETER 0x06
+#endif
+#ifndef INPUT_PROP_CNT
+#define INPUT_PROP_CNT 0x20
+#endif
+#ifndef MSC_TIMESTAMP
+#define MSC_TIMESTAMP 0x05
+#endif
+#endif
+
 #if defined(EVIOCGUNIQ) && defined(EVIOCGPROP) && defined(INPUT_PROP_ACCELEROMETER) && defined(MSC_TIMESTAMP)
 #include <dirent.h>
 #include <errno.h>
@@ -150,6 +167,8 @@ static void scan(uint32_t now) {
     g_health = now + MOTION_HEALTH_MS;
     g_seen_frame = false;
     log_msg("motion: matched Bluetooth DualSense sensor sibling; six calibrated axes");
+    log_msg("motion: resolutions accel %d/%d/%d gyro %d/%d/%d", g_sensor.resolution[0], g_sensor.resolution[1],
+            g_sensor.resolution[2], g_sensor.resolution[3], g_sensor.resolution[4], g_sensor.resolution[5]);
 }
 
 bool motion_device_ready(void) { return g_fd >= 0; }
@@ -215,6 +234,9 @@ void motion_device_tick(uint32_t now) {
 }
 
 #else
+#ifdef HOTARU_HAVE_NDL
+#error "TV build must include the real evdev motion reader"
+#endif
 void motion_device_select(int pad_fd, const char *directory) {
     (void)pad_fd;
     (void)directory;

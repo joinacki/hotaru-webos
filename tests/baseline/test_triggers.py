@@ -124,7 +124,7 @@ static bool call(void *h, const char *uri, const char *body, bool (*cb)(void *, 
     } else if (length == 78) {
         assert(last_report[0] == 0x31 && last_report[2] == 0x10 && last_report[3] == 0x0c);
         assert(last_report[4] == 0 && last_report[5] == 0 && last_report[6] == 0);
-        if (!last_report[13] && !last_report[24]) resets++;
+        if (last_report[13] == 0x05 && last_report[24] == 0x05) resets++;
         sends++;
     } else {
         assert(last_report[0] == 0x32 && last_report[2] == 0x91 && last_report[3] == 7);
@@ -187,7 +187,7 @@ static void ticks(unsigned count) {
 }
 
 static void assert_reset(void) {
-    for (unsigned i = 13; i < 35; i++) assert(last_report[i] == 0);
+    for (unsigned i = 13; i < 35; i++) assert(last_report[i] == (i == 13 || i == 24 ? 0x05 : 0));
 }
 
 int main(void) {
@@ -200,12 +200,16 @@ int main(void) {
     puts("");
     trigger_report(report, 0x10, NULL);
     assert(report[1] == 0 && report[3] == 0x0c);
-    for (unsigned i = 13; i < 35; i++) assert(!report[i]);
+    for (unsigned i = 13; i < 35; i++) assert(report[i] == (i == 13 || i == 24 ? 0x05 : 0));
     for (unsigned i = 0; i < sizeof(report); i++) printf("%02x", report[i]);
     puts("");
     uint8_t invalid[11] = { 0xff, 1, 2 };
     trigger_effect_normalize(invalid);
-    for (unsigned i = 0; i < sizeof(invalid); i++) assert(!invalid[i]);
+    assert(invalid[0] == 0x05);
+    for (unsigned i = 1; i < sizeof(invalid); i++) assert(!invalid[i]);
+    trigger_effects_t release = { .left = { 0x05, 0xff }, .right = { 0x26, 3, 4 } };
+    trigger_report(report, 1, &release);
+    assert(report[24] == 0x05 && report[25] == 0 && report[13] == 0x26);
     assert(!trigger_address_valid(NULL) && !trigger_address_valid("00:00:00:00:00:00"));
     assert(!trigger_address_valid("ff:ff:ff:ff:ff:ff") && !trigger_address_valid("aa:bb:cc:dd:ee:gg"));
     assert(!trigger_address_valid("aa:bb:cc:dd:ee:f"));
@@ -333,6 +337,12 @@ int main(void) {
     assert(q.count == HAPTIC_CAPACITY && q.dropped > 0);
     assert(haptic_take(&q, samples, now, true) == 32 && q.count <= 64);
     assert(haptic_take(&q, samples, now + 65, true) == 0);
+    haptic_clear(&q);
+    assert(haptic_push(&q, pcm, 120, now));
+    assert(haptic_push(&q, pcm, 120, now + 50));
+    assert(haptic_take(&q, samples, now + 50, true) == 30);
+    assert(q.dropped == 30 && q.last_take_age == 0);
+    puts("HAPTICS_PER_FRAME_DEADLINE=PASS");
     puts("HAPTICS_PCM_STEREO_AND_BOUNDED_QUEUE=PASS");
 
     dualsense_attach("aa:bb:cc:dd:ee:ff");

@@ -32,7 +32,11 @@ void trigger_effect_normalize(uint8_t effect[TRIGGER_EFFECT_LEN]) {
         case 0x23:
         case 0x26:
         case 0x27: return;
-        default: memset(effect, 0, TRIGGER_EFFECT_LEN); break;
+        default:
+            /* Explicit motor release, as used by chiaki-ng Controller::~Controller. */
+            memset(effect, 0, TRIGGER_EFFECT_LEN);
+            effect[0] = 0x05;
+            break;
     }
 }
 
@@ -60,9 +64,9 @@ void trigger_report(uint8_t out[TRIGGER_REPORT_LEN], uint8_t seq, const trigger_
     if (effects) {
         memcpy(out + 13, effects->right, TRIGGER_EFFECT_LEN);
         memcpy(out + 24, effects->left, TRIGGER_EFFECT_LEN);
-        trigger_effect_normalize(out + 13);
-        trigger_effect_normalize(out + 24);
     }
+    trigger_effect_normalize(out + 13);
+    trigger_effect_normalize(out + 24);
     dualsense_report_seal(out, TRIGGER_REPORT_LEN);
 }
 

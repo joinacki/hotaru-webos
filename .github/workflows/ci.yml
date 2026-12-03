@@ -122,6 +122,8 @@ jobs:
           test -s out/build/hotaru-enhanced
           grep -F -- '-DHOTARU_HAVE_LIBCHIAKI=1' out/build/CMakeFiles/hotaru.dir/flags.make
           grep -F -- '-DHOTARU_HAVE_NDL=1' out/build/CMakeFiles/hotaru.dir/flags.make
+          python3 -c 'from pathlib import Path; assert b"motion: matched Bluetooth DualSense sensor sibling" in Path("out/build/hotaru-enhanced").read_bytes(), "motion reader missing from actual TV binary"'
+          echo MOTION_REAL_ARM_READER=PASS
           echo SOURCE_BUILD=PASS
 
       - name: Validate isolated experimental package
@@ -140,7 +142,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
         with:
-          name: hotaru-enhanced-m5-experimental
+          name: hotaru-enhanced-hardware-fix-experimental
           path: |
             dist/com.joinacki.hotaru.enhanced_*.ipk
             dist/com.joinacki.hotaru.enhanced_*.ipk.sha256

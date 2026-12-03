@@ -22,7 +22,8 @@ static haptic_queue_t g_haptic_queue;
 static bool g_haptic_on, g_haptic_failed, g_haptic_stop, g_haptic_live, g_sent_haptic, g_sent_silence;
 static unsigned g_haptic_tail, g_haptic_phase, g_haptic_acks;
 static uint8_t g_haptic_counter;
-static Uint32 g_haptic_next;
+static Uint32 g_haptic_next, g_haptic_sent_at, g_haptic_stat_at;
+static unsigned g_haptic_stat_sent, g_haptic_stat_acks, g_haptic_stat_max_rtt, g_haptic_stat_max_age;
 
 static indicator_state_t g_led;
 static uint8_t g_led_dirty, g_led_owned, g_led_clear;
@@ -46,6 +47,8 @@ void dualsense_haptics_enable(bool on) {
         g_haptic_next = SDL_GetTicks();
         g_haptic_phase = 0;
         g_haptic_acks = 0;
+        g_haptic_stat_at = g_haptic_next;
+        g_haptic_stat_sent = g_haptic_stat_acks = g_haptic_stat_max_rtt = g_haptic_stat_max_age = 0;
     } else if (g_haptic_live) {
         g_haptic_stop = true;
     }
@@ -96,6 +99,8 @@ static void invalidate(void) {
     g_ready = false;
     g_dirty = false;
     memset(&g_effects, 0, sizeof(g_effects));
+    trigger_effect_normalize(g_effects.left);
+    trigger_effect_normalize(g_effects.right);
 }
 
 void dualsense_reset(void) {
@@ -151,7 +156,9 @@ static bool send_haptic(const haptic_sample_t *samples, bool silence) {
     g_sent_haptic = true;
     g_sent_silence = silence;
     g_sent_reset = false;
+    g_haptic_sent_at = SDL_GetTicks();
     g_pending = ls2_send_haptic_report(g_address, report);
+    if (g_pending) g_haptic_stat_sent++;
     if (!g_pending) {
         g_haptic_failed = true;
         dualsense_haptics_enable(false);
@@ -171,7 +178,17 @@ static void haptic_tick(void) {
     haptic_sample_t samples[HAPTIC_FRAMES];
     SDL_AtomicLock(&g_haptic_lock);
     unsigned count = haptic_take(&g_haptic_queue, samples, now, g_haptic_live);
+    unsigned age = g_haptic_queue.last_take_age;
+    unsigned dropped = g_haptic_queue.dropped, received = g_haptic_queue.received;
     SDL_AtomicUnlock(&g_haptic_lock);
+    if (age > g_haptic_stat_max_age) g_haptic_stat_max_age = age;
+    if (now - g_haptic_stat_at >= 5000) {
+        log_msg("haptics: 5s window sent=%u ack=%u max_ack_ms=%u max_pcm_age_ms=%u frames_in=%u dropped=%u",
+                g_haptic_stat_sent, g_haptic_stat_acks, g_haptic_stat_max_rtt, g_haptic_stat_max_age, received,
+                dropped);
+        g_haptic_stat_at = now;
+        g_haptic_stat_sent = g_haptic_stat_acks = g_haptic_stat_max_rtt = g_haptic_stat_max_age = 0;
+    }
     bool active = false;
     for (unsigned i = 0; i < count; i++) {
         if (samples[i].left || samples[i].right) active = true;
@@ -220,6 +237,11 @@ void dualsense_tick(void) {
                 log_msg("indicators: LS2 reply failed; LED lane disabled");
             } else if (!g_sent_led_clear) log_probe("indicators: console light state acknowledged");
         } else if (g_sent_haptic) {
+            if (result == LS2_OK) {
+                unsigned rtt = SDL_GetTicks() - g_haptic_sent_at;
+                g_haptic_stat_acks++;
+                if (rtt > g_haptic_stat_max_rtt) g_haptic_stat_max_rtt = rtt;
+            }
             if (result != LS2_OK) {
                 g_haptic_failed = true;
                 dualsense_haptics_enable(false);

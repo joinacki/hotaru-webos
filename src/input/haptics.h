@@ -15,7 +15,8 @@ typedef struct { int8_t left, right; } haptic_sample_t;
 
 typedef struct {
     haptic_sample_t data[HAPTIC_CAPACITY];
-    unsigned head, count, dropped;
+    uint32_t arrival[HAPTIC_CAPACITY];
+    unsigned head, count, dropped, received, last_take_age;
     uint32_t last_at;
 } haptic_queue_t;
 

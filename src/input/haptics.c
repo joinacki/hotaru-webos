@@ -25,7 +25,9 @@ bool haptic_push(haptic_queue_t *q, const uint8_t *pcm, size_t bytes, uint32_t n
         unsigned pos = (q->head + q->count) % HAPTIC_CAPACITY;
         q->data[pos].left = sample8(pcm + i);
         q->data[pos].right = sample8(pcm + i + 2);
+        q->arrival[pos] = now;
         q->count++;
+        q->received++;
     }
     q->last_at = now;
     return true;
@@ -33,9 +35,13 @@ bool haptic_push(haptic_queue_t *q, const uint8_t *pcm, size_t bytes, uint32_t n
 
 unsigned haptic_take(haptic_queue_t *q, haptic_sample_t out[HAPTIC_FRAMES], uint32_t now, bool playing) {
     memset(out, 0, sizeof(*out) * HAPTIC_FRAMES);
-    if (q->count && now - q->last_at > 64) {
-        q->dropped += q->count;
-        q->head = q->count = 0;
+    q->last_take_age = 0;
+    /* Age each sample, not the most recent packet: a fresh callback must not
+     * make older queued frames young again. Prefer timely feedback over replay. */
+    while (q->count && now - q->arrival[q->head] > 40) {
+        q->head = (q->head + 1) % HAPTIC_CAPACITY;
+        q->count--;
+        q->dropped++;
     }
     if (!playing && q->count < HAPTIC_FRAMES && now - q->last_at < 11) return 0;
     /* Prefer recent samples if the consumer was delayed; never catch up in a burst. */
@@ -46,6 +52,7 @@ unsigned haptic_take(haptic_queue_t *q, haptic_sample_t out[HAPTIC_FRAMES], uint
         q->dropped += skip;
     }
     unsigned count = q->count < HAPTIC_FRAMES ? q->count : HAPTIC_FRAMES;
+    if (count) q->last_take_age = now - q->arrival[q->head];
     for (unsigned i = 0; i < count; i++) {
         out[i] = q->data[q->head];
         q->head = (q->head + 1) % HAPTIC_CAPACITY;
