@@ -100,7 +100,8 @@ static void resolve_path(void) {
     }
     snprintf(g_path, sizeof(g_path), "%s/" FILE_NAME, g_dir);
     g_dirfd = open_private_dir(g_dir);
-    if (g_dirfd < 0) log_event(LOG_ERR, "CONFIG", "Unsafe or unavailable configuration directory; persistence disabled");
+    if (g_dirfd < 0)
+        log_event(LOG_ERR, "CONFIG", "Unsafe or unavailable configuration directory; persistence disabled");
 }
 
 static bool private_file(const struct stat *st) {
