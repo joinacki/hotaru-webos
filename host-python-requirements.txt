@@ -1,0 +1,5 @@
+# Observed ARM CI 47125240684; exact generator dependencies (wheel hashes not yet pinned).
+grpcio==1.86.0
+grpcio-tools==1.86.0
+protobuf==7.36.2
+typing_extensions==4.16.0
