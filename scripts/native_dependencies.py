@@ -133,6 +133,11 @@ def stage_snapshot():
         event_header = (STAGE / "include/event2/event-config.h").read_text()
         require(re.search(r'^\s*#\s*define\s+EVENT__VERSION\s+"' + re.escape(event["version"] + "-stable") + r'"\s*$',
                           event_header, re.M), "libevent staged header version mismatch")
+    opus = next((c for c in staged_components() if c["name"] == "opus"), None)
+    if opus is not None:
+        opus_pc = (STAGE / "lib/pkgconfig/opus.pc").read_text()
+        require(re.search(r'^Version:\s*' + re.escape(opus["version"]) + r'\s*$', opus_pc, re.M),
+                "opus staged package version mismatch")
     return {"schema": 1, "inputs": inputs(), "archives": archives, "link_sha256": digest(STAGE / "link.txt")}
 
 
