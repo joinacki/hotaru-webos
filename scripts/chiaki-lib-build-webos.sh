@@ -182,13 +182,15 @@ build_opus() {
 
 # ── json-c ──────────────────────────────────────────────────────────────────────
 build_jsonc() {
-    local v=0.17 d=json-c-json-c-0.17-20230812
+    local v
+    v="$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value json-c version)"
     need jsonc "$STAGING/lib/libjson-c.a" || return 0
-    log "json-c $v"
-    fetch "json-c-$v-20230812.tar.gz" "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value json-c sha256)" \
-        "https://github.com/json-c/json-c/archive/json-c-$v-20230812.tar.gz"
-    unpack "json-c-$v-20230812.tar.gz" "$d"
-    cmake_dep jsonc "$WORK/src/$d" -DBUILD_STATIC_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_APPS=OFF -DDISABLE_WERROR=ON
+    log "json-c $v (upstream memory fixes)"
+    fetch "json-c-$v.tar.gz" "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value json-c sha256)" \
+        "$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value json-c url)"
+    unpack "json-c-$v.tar.gz" "json-c-$v"
+    "$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" apply-patches json-c "$WORK/src/json-c-$v"
+    cmake_dep jsonc "$WORK/src/json-c-$v" -DBUILD_STATIC_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_APPS=OFF -DDISABLE_WERROR=ON
 }
 
 # ── miniupnpc ───────────────────────────────────────────────────────────────────
@@ -440,7 +442,7 @@ stage_licenses() {
     lic chiaki-ng "$CHIAKI_NG/COPYING"
     lic openssl "$WORK/src/openssl-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value openssl version)/LICENSE.txt"
     lic opus "$WORK"/src/opus-*/COPYING
-    lic json-c "$WORK"/src/json-c-*/COPYING
+    lic json-c "$WORK/src/json-c-$("$HOST_PYTHON" "$ROOT/scripts/native_dependencies.py" value json-c version)/COPYING"
     lic miniupnpc "$WORK"/src/miniupnpc-*/LICENSE
     lic libevent "$WORK"/src/libevent-*/LICENSE
     lic curl "$CURL_SOURCE/COPYING"
