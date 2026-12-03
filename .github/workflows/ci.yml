@@ -268,22 +268,15 @@ jobs:
 
 
   toolchain-evidence:
-    name: SDK release digest evidence
+    name: SDK lock and receipt tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Collect upstream release asset digests (no execution)
-        run: python3 scripts/sdk_release_evidence.py "$RUNNER_TEMP/sdk-release-evidence.json"
-      - name: Upload SDK digest evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: sdk-release-evidence
-          path: ${{ runner.temp }}/sdk-release-evidence.json
-          if-no-files-found: error
-          retention-days: 7
+      - name: SDK archive and receipt negative tests
+        run: python3 tests/baseline/test_sdk_lock.py
 
   native-sbom:
     name: Native SBOM vulnerability coverage
