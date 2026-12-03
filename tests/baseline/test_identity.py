@@ -29,18 +29,23 @@ int main(int argc, char **argv) {
 '''
 
 
-def tar_bytes(files):
+def tar_bytes(files, *, payload=False, overrides=None):
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w:gz") as archive:
         for name, value in files.items():
             item = tarfile.TarInfo(name)
             item.size = len(value)
-            item.mode = 0o644
+            item.mode = 0o755 if payload and name.endswith("/hotaru-enhanced") else 0o644
+            item.uid, item.gid = 0, 5000 if payload else 0
+            if overrides and name in overrides:
+                for key, val in overrides[name].items():
+                    setattr(item, key, val)
             archive.addfile(item, io.BytesIO(value))
     return stream.getvalue()
 
 
-def package(app_id=APP_ID, extra=False, original_binary=False, mismatch=False, foreign_metadata=False, service=False):
+def package(app_id=APP_ID, extra=False, original_binary=False, mismatch=False, foreign_metadata=False, service=False,
+            extra_permission=False, unsafe_mode=False, unsafe_owner=False):
     prefix = "usr/palm/applications/" + app_id + "/"
     elf = bytearray(52)
     elf[:6] = b"\x7fELF\x01\x01"
@@ -53,7 +58,9 @@ def package(app_id=APP_ID, extra=False, original_binary=False, mismatch=False, f
         elf.extend(b"com.renjfk.hotaru\x00")
     data = {
         prefix + "appinfo.json": json.dumps({"id": app_id, "version": "0.3.2" if mismatch else "0.3.1",
-                                             "main": "hotaru-enhanced", "title": "Hotaru Enhanced"}).encode(),
+                                             "main": "hotaru-enhanced", "title": "Hotaru Enhanced",
+                                             "requiredPermissions": ["network.http", "network.https"] +
+                                             (["unexpected.permission"] if extra_permission else [])}).encode(),
         prefix + "hotaru-enhanced": bytes(elf),
         "usr/palm/packages/" + app_id + "/packageinfo.json": json.dumps({
             "id": app_id, "app": "com.renjfk.hotaru" if foreign_metadata else app_id,
@@ -65,8 +72,13 @@ def package(app_id=APP_ID, extra=False, original_binary=False, mismatch=False, f
     if extra:
         data["usr/palm/applications/com.renjfk.hotaru/appinfo.json"] = b"{}"
     control = f"Package: {app_id}\nVersion: 0.3.1\nArchitecture: arm\n".encode()
+    overrides = {}
+    if unsafe_mode:
+        overrides[prefix + "hotaru-enhanced"] = {"mode": 0o777}
+    if unsafe_owner:
+        overrides[prefix + "hotaru-enhanced"] = {"uid": 1000}
     return tar_bytes({"debian-binary": b"2.0\n", "control.tar.gz": tar_bytes({"control": control}),
-                      "data.tar.gz": tar_bytes(data)})
+                      "data.tar.gz": tar_bytes(data, payload=True, overrides=overrides)})
 
 
 def main():
@@ -102,7 +114,10 @@ def main():
                     ("original_binary", package(original_binary=True), False),
                     ("version_mismatch", package(mismatch=True), False),
                     ("foreign_metadata", package(foreign_metadata=True), False),
-                    ("service_registration", package(service=True), False)]
+                    ("service_registration", package(service=True), False),
+                    ("extra_permission", package(extra_permission=True), False),
+                    ("unsafe_mode", package(unsafe_mode=True), False),
+                    ("unsafe_owner", package(unsafe_owner=True), False)]
         for label, blob, accepted in fixtures:
             ipk = base / (label + ".ipk")
             ipk.write_bytes(blob)
