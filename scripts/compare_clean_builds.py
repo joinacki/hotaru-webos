@@ -101,17 +101,20 @@ def compare(a, b, path):
               "hashes_a": {k: x[k] for k in ("elf_sha256", "packaged_elf_sha256", "ipk_sha256", "sbom_sha256")},
               "hashes_b": {k: y[k] for k in ("elf_sha256", "packaged_elf_sha256", "ipk_sha256", "sbom_sha256")},
               "raw_ipk_repeatability": "PASS" if same["ipk_sha256"] else "MISMATCH",
-              "policy": "measurement; mismatch explicitly reported, not yet a release gate"}
+              "policy": "compare all raw and normalized outputs; CI requires all matches"}
     write(path, report)
     print(json.dumps(report, indent=2))
     print("CLEAN_BUILD_COMPARISON=PASS")
     print("RAW_IPK_REPEATABILITY=" + report["raw_ipk_repeatability"])
+    return report
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "capture":
         capture(Path(sys.argv[2]))
     elif sys.argv[1] == "compare":
-        compare(read(Path(sys.argv[2])), read(Path(sys.argv[3])), Path(sys.argv[4]))
+        result = compare(read(Path(sys.argv[2])), read(Path(sys.argv[3])), Path(sys.argv[4]))
+        if "--require-match" in sys.argv[5:] and not all(result["matches"].values()):
+            raise SystemExit("clean-build output mismatch; see report")
     else:
         raise SystemExit("usage: capture OUT | compare A B OUT")
