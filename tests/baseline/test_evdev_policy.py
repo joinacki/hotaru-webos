@@ -9,6 +9,7 @@ DRIVER = r'''
 #include "input/evdev_open.h"
 #include <assert.h>
 #include <stdio.h>
+#include <sys/stat.h>
 int main(int argc, char **argv) {
     assert(argc == 4);
     assert(evdev_event_name("event0") && evdev_event_name("event123"));
@@ -21,6 +22,8 @@ int main(int argc, char **argv) {
     assert(fd >= 0 && evdev_path_matches(argv[3], fd));
     assert(evdev_reopen_writable(argv[3], fd) < 0);
     assert(unlink(argv[3]) == 0);
+    assert(!evdev_path_matches(argv[3], fd));
+    assert(mkfifo(argv[3], 0600) == 0);
     assert(!evdev_path_matches(argv[3], fd));
     close(fd);
 #else
