@@ -38,7 +38,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
-#include <curl/curl.h>
+#include "psn_http.h"
 #include <json-c/json.h>
 
 #include <chiaki/audioreceiver.h>
@@ -1166,87 +1166,60 @@ bool session_reg_begin_pin(const char *addr, const char *pin, bool ps5, const ui
 
 /* ---------- PSN account: OAuth token exchange + the attached-device list ---------- */
 
-struct http_buf {
-    char *data;
-    size_t len;
-};
-
-static size_t http_write_cb(char *ptr, size_t size, size_t nmemb, void *user) {
-    struct http_buf *b = user;
-    size_t n = size * nmemb;
-    char *p = realloc(b->data, b->len + n + 1);
-    if (!p) return 0;
-    b->data = p;
-    memcpy(b->data + b->len, ptr, n);
-    b->len += n;
-    b->data[b->len] = '\0';
-    return n;
-}
-
-static void http_buf_free(struct http_buf *b) {
-    free(b->data);
-    b->data = NULL;
-    b->len = 0;
-}
-
-/* POST a form body to the PSN token endpoint (Basic auth with the app's client id/secret).
- * Returns the HTTP status, or -1 on a transfer error; both are logged (never the body/tokens). */
-static long psn_post_form(const char *body, struct http_buf *out) {
+/* Returns HTTP status or -1. Never log the URL, request, response or credentials. */
+static long psn_request(const char *url, const char *body, struct http_buf *out) {
     CURL *h = curl_easy_init();
     if (!h) return -1;
-    struct curl_slist *hdrs = curl_slist_append(NULL, "Content-Type: application/x-www-form-urlencoded");
-    curl_easy_setopt(h, CURLOPT_URL, PSN_TOKEN_URL);
-    curl_easy_setopt(h, CURLOPT_POST, 1L);
-    curl_easy_setopt(h, CURLOPT_POSTFIELDS, body);
-    curl_easy_setopt(h, CURLOPT_HTTPHEADER, hdrs);
-    curl_easy_setopt(h, CURLOPT_USERPWD, PSN_CLIENT_ID ":" PSN_CLIENT_SECRET);
-    curl_easy_setopt(h, CURLOPT_HTTPAUTH, (long)CURLAUTH_BASIC);
-    curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, http_write_cb);
-    curl_easy_setopt(h, CURLOPT_WRITEDATA, out);
-    curl_easy_setopt(h, CURLOPT_TIMEOUT, 30L);
-    CURLcode rc = curl_easy_perform(h);
-    long status = 0;
-    curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status);
-    curl_slist_free_all(hdrs);
-    curl_easy_cleanup(h);
-    if (rc != CURLE_OK) {
-        log_msg("psn: token request failed: %s", curl_easy_strerror(rc));
-        return -1;
+    struct curl_slist *hdrs = NULL;
+    long status = -1;
+    if (!psn_http_configure(h, url, out) ||
+        curl_easy_setopt(h, CURLOPT_USERPWD, PSN_CLIENT_ID ":" PSN_CLIENT_SECRET) != CURLE_OK ||
+        curl_easy_setopt(h, CURLOPT_HTTPAUTH, (long)CURLAUTH_BASIC) != CURLE_OK) goto done;
+    if (body) {
+        hdrs = curl_slist_append(NULL, "Content-Type: application/x-www-form-urlencoded");
+        if (!hdrs || curl_easy_setopt(h, CURLOPT_POST, 1L) != CURLE_OK ||
+            curl_easy_setopt(h, CURLOPT_POSTFIELDS, body) != CURLE_OK ||
+            curl_easy_setopt(h, CURLOPT_HTTPHEADER, hdrs) != CURLE_OK) goto done;
     }
-    log_msg("psn: token request HTTP %ld", status);
+    CURLcode rc = curl_easy_perform(h);
+    if (rc != CURLE_OK) log_msg("psn: HTTPS transfer failed: %s", curl_easy_strerror(rc));
+    else if (curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status) != CURLE_OK) status = -1;
+    if (status >= 0) log_msg("psn: HTTPS request HTTP %ld", status);
+
+done:
+    curl_easy_cleanup(h);
+    curl_slist_free_all(hdrs);
+    if (status < 0) http_buf_free(out);
     return status;
 }
 
-/* GET the account info (user_id + online_id); the access token is part of the URL. -1 on transfer error */
+static long psn_post_form(const char *body, struct http_buf *out) {
+    return psn_request(PSN_TOKEN_URL, body, out);
+}
+
+/* The account endpoint takes the access token as a URL path segment. Encode
+ * it as one segment, reject truncation, and never print the resulting URL. */
 static long psn_get_account(const char *access_token, struct http_buf *out) {
-    char url[512];
-    snprintf(url, sizeof(url), "%s/%s", PSN_TOKEN_URL, access_token);
-    CURL *h = curl_easy_init();
-    if (!h) return -1;
-    curl_easy_setopt(h, CURLOPT_URL, url);
-    curl_easy_setopt(h, CURLOPT_USERPWD, PSN_CLIENT_ID ":" PSN_CLIENT_SECRET);
-    curl_easy_setopt(h, CURLOPT_HTTPAUTH, (long)CURLAUTH_BASIC);
-    curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, http_write_cb);
-    curl_easy_setopt(h, CURLOPT_WRITEDATA, out);
-    curl_easy_setopt(h, CURLOPT_TIMEOUT, 30L);
-    CURLcode rc = curl_easy_perform(h);
-    long status = 0;
-    curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status);
-    curl_easy_cleanup(h);
-    if (rc != CURLE_OK) {
-        log_msg("psn: account request failed: %s", curl_easy_strerror(rc));
-        return -1;
-    }
-    log_msg("psn: account request HTTP %ld", status);
+    if (!access_token || !*access_token || strlen(access_token) >= 256) return -1;
+    char *escaped = curl_easy_escape(NULL, access_token, 0);
+    if (!escaped) return -1;
+    char url[1024];
+    int n = snprintf(url, sizeof(url), "%s/%s", PSN_TOKEN_URL, escaped);
+    psn_wipe(escaped, strlen(escaped));
+    curl_free(escaped);
+    long status = n >= 0 && (size_t)n < sizeof(url) ? psn_request(url, NULL, out) : -1;
+    psn_wipe(url, sizeof(url));
     return status;
 }
 
 static bool json_string(json_object *o, const char *key, char *out, size_t cap) {
     json_object *v = NULL;
     if (!o || !json_object_object_get_ex(o, key, &v)) return false;
+    if (!json_object_is_type(v, json_type_string)) return false;
     const char *s = json_object_get_string(v);
-    if (!s) return false;
-    snprintf(out, cap, "%s", s);
+    size_t len = (size_t)json_object_get_string_len(v);
+    if (!s || !len || len >= cap || strlen(s) != len) return false;
+    memcpy(out, s, len + 1);
     return true;
 }
 
