@@ -76,6 +76,8 @@ def outer_members(raw):
         require(0 <= size <= len(raw) - pos, "invalid ar size")
         require(name not in files, "duplicate ar member")
         files[name] = raw[pos:pos + size]
+        if size % 2:
+            require(raw[pos + size:pos + size + 1] == b"\n", "invalid ar member padding")
         pos += size + size % 2
     require(pos == len(raw), "invalid ar alignment")
     return files
@@ -89,6 +91,7 @@ def archive_member(files, prefix):
 
 def validate(path):
     outer = outer_members(path.read_bytes())
+    require(set(outer) == {"debian-binary", "control.tar.gz", "data.tar.gz"}, "unexpected outer IPK members")
     require(outer.get("debian-binary", b"").strip() == b"2.0", "invalid IPK version")
     control = archive_member(outer, "control")
     require("control" in control, "missing control")
