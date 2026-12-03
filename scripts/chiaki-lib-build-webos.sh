@@ -235,8 +235,12 @@ setup_host_tools() {
         log "host Python venv (protobuf, grpcio-tools)"
         rm -rf "$PYENV"
         "$HOST_PYTHON" -m venv "$PYENV"
-        "$PYENV/bin/pip" install -q --disable-pip-version-check protobuf grpcio-tools
+        "$PYENV/bin/pip" install -q --disable-pip-version-check --report "$WORK/host-python-install.json" protobuf grpcio-tools
     fi
+    "$PYENV/bin/pip" check
+    "$PYENV/bin/python3" --version
+    "$PYENV/bin/pip" freeze --all
+    "$PYENV/bin/python3" -m grpc_tools.protoc --version
     # nanopb's generator/protoc wrapper runs through `env python3`, so the venv must come first
     export PATH="$PYENV/bin:$PATH"
     # keep nanopb from writing its nanopb_pb2.py or __pycache__ into the submodule
