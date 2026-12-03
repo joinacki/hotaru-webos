@@ -31,7 +31,7 @@ runs:
       uses: actions/cache@v4
       with:
         path: ~/webos-sdk
-        key: webos-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/webos-sdk.sh') }}
+        key: webos-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/webos-sdk.sh', 'scripts/sdk_lock.py', 'sdk-lock.json') }}
 
     - name: Install the webOS SDK
       shell: bash
@@ -50,7 +50,7 @@ runs:
       uses: actions/cache@v4
       with:
         path: out/chiaki-lib-staging
-        key: libchiaki-${{ runner.os }}-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh', 'scripts/webos-sdk.sh', 'scripts/native_dependencies.py', 'native-dependencies.lock.json', 'patches/json-c/*.patch') }}
+        key: libchiaki-${{ runner.os }}-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh', 'scripts/webos-sdk.sh', 'scripts/native_dependencies.py', 'native-dependencies.lock.json', 'patches/json-c/*.patch', 'sdk-lock.json', 'scripts/sdk_lock.py', 'host-python-requirements.txt') }}
 
     - name: Build libchiaki and its static dependencies
       if: steps.libchiaki.outputs.cache-hit != 'true'
