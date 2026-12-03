@@ -72,6 +72,9 @@ jobs:
       - name: Pinned libevent static event loop regression
         run: python3 tests/baseline/test_libevent_release.py
 
+      - name: Pinned Opus static codec round-trip regression
+        run: python3 tests/baseline/test_opus_release.py
+
       - name: Isolated identity and config regression
         run: python3 tests/baseline/test_identity.py
 
