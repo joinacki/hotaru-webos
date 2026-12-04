@@ -177,11 +177,12 @@ static int iterate(void *c, int block) {
                                          : calls[i].token < calls[selected].token)) selected = (int)i;
     }
     if (selected < 0) return 0;
-    fake_call_t c = calls[selected];
+    fake_call_t completed = calls[selected];
     calls[selected].active = false;
-    delivered_token = wrong_token ? c.token - 1 : c.token;
-    delivered_deny = deny || (deny_coils && c.kind == 0x32) || (deny_led && c.kind == 0x31 && !c.mode);
-    assert(c.callback(&handle, &message, c.ctx));
+    delivered_token = wrong_token ? completed.token - 1 : completed.token;
+    delivered_deny = deny || (deny_coils && completed.kind == 0x32) ||
+                     (deny_led && completed.kind == 0x31 && !completed.mode);
+    assert(completed.callback(&handle, &message, completed.ctx));
     return 1;
 }
 void *SDL_LoadObject(const char *name) {
