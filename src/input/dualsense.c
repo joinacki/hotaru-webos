@@ -188,7 +188,7 @@ static void haptic_tick(void) {
     g_haptic_phase = (g_haptic_phase + 1) % 3;
     haptic_sample_t samples[HAPTIC_FRAMES];
     SDL_AtomicLock(&g_haptic_lock);
-    unsigned count = haptic_take(&g_haptic_queue, samples, now, g_haptic_live);
+    unsigned count = haptic_take(&g_haptic_queue, samples, SDL_GetTicks(), g_haptic_live);
     unsigned age = g_haptic_queue.last_take_age;
     SDL_AtomicUnlock(&g_haptic_lock);
     if (age > g_haptic_stat_max_age) g_haptic_stat_max_age = age;
@@ -226,7 +226,7 @@ static void haptic_stats_tick(Uint32 now) {
     unsigned depth = 0, oldest = 0, received = 0, dropped = 0;
     if (!SDL_AtomicTryLock(&g_haptic_lock)) return;
     depth = g_haptic_queue.count;
-    if (depth) oldest = now - g_haptic_queue.arrival[g_haptic_queue.head];
+    if (depth) oldest = SDL_GetTicks() - g_haptic_queue.arrival[g_haptic_queue.head];
     received = g_haptic_queue.received;
     dropped = g_haptic_queue.dropped;
     SDL_AtomicUnlock(&g_haptic_lock);
