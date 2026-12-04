@@ -18,10 +18,12 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
 
       - name: Install the pinned tools (mise.toml)
-        uses: jdx/mise-action@v5
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
 
       - name: Install SDL2
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config libjson-c-dev
@@ -53,7 +55,16 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: CI action pin policy and libchiaki TLS patch regression
+        run: |
+          python3 tests/baseline/test_ci_action_pins.py
+          sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
+          git submodule update --init chiaki-ng
+          python3 tests/baseline/test_chiaki_tls_patch.py
 
       - name: Evdev node access policy regression
         run: python3 tests/baseline/test_evdev_policy.py
@@ -205,7 +216,7 @@ jobs:
     timeout-minutes: 50
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: true
           fetch-depth: 0
@@ -277,7 +288,7 @@ jobs:
 
       - name: Upload experimental IPK (no release)
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: hotaru-enhanced-m6-experimental
           path: |
