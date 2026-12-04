@@ -24,6 +24,7 @@ void scroll_reset(void);                        /* pad lost, streaming: drop wha
 
 /* gamepad.c: evdev DualShock 4, DualSense and DualShock 3 */
 bool gamepad_try_acquire(void);
+void gamepad_shutdown(void);
 void gamepad_tick(void);
 pad_state_t gamepad_state(void);
 const char *gamepad_name(void); /* the evdev device name, for the UI label */

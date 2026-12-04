@@ -214,6 +214,7 @@ int main(int argc, char **argv) {
         probe_frame((double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency());
         SDL_Delay(5);
     }
+    input_shutdown();
     dualsense_shutdown();
     log_msg("exiting");
     display_shutdown();

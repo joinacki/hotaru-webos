@@ -24,6 +24,9 @@ static unsigned g_haptic_tail, g_haptic_phase, g_haptic_acks;
 static uint8_t g_haptic_counter;
 static Uint32 g_haptic_next, g_haptic_sent_at, g_haptic_stat_at;
 static unsigned g_haptic_stat_sent, g_haptic_stat_acks, g_haptic_stat_max_rtt, g_haptic_stat_max_age;
+static Uint32 g_haptic_last_tick, g_haptic_last_send;
+static unsigned g_haptic_stat_max_tick_gap, g_haptic_stat_max_send_gap, g_haptic_stat_due_wait_haptic;
+static unsigned g_haptic_stat_due_wait_control, g_haptic_stat_depth, g_haptic_stat_oldest;
 
 static indicator_state_t g_led;
 static uint8_t g_led_dirty, g_led_owned, g_led_clear;
@@ -49,6 +52,9 @@ void dualsense_haptics_enable(bool on) {
         g_haptic_acks = 0;
         g_haptic_stat_at = g_haptic_next;
         g_haptic_stat_sent = g_haptic_stat_acks = g_haptic_stat_max_rtt = g_haptic_stat_max_age = 0;
+        g_haptic_last_tick = g_haptic_last_send = 0;
+        g_haptic_stat_max_tick_gap = g_haptic_stat_max_send_gap = g_haptic_stat_due_wait_haptic = 0;
+        g_haptic_stat_due_wait_control = g_haptic_stat_depth = g_haptic_stat_oldest = 0;
     } else if (g_haptic_live) {
         g_haptic_stop = true;
     }
@@ -157,6 +163,11 @@ static bool send_haptic(const haptic_sample_t *samples, bool silence) {
     g_sent_silence = silence;
     g_sent_reset = false;
     g_haptic_sent_at = SDL_GetTicks();
+    if (g_haptic_last_send) {
+        unsigned gap = g_haptic_sent_at - g_haptic_last_send;
+        if (gap > g_haptic_stat_max_send_gap) g_haptic_stat_max_send_gap = gap;
+    }
+    g_haptic_last_send = g_haptic_sent_at;
     g_pending = ls2_send_haptic_report(g_address, report);
     if (g_pending) g_haptic_stat_sent++;
     if (!g_pending) {
@@ -177,18 +188,10 @@ static void haptic_tick(void) {
     g_haptic_phase = (g_haptic_phase + 1) % 3;
     haptic_sample_t samples[HAPTIC_FRAMES];
     SDL_AtomicLock(&g_haptic_lock);
-    unsigned count = haptic_take(&g_haptic_queue, samples, now, g_haptic_live);
+    unsigned count = haptic_take(&g_haptic_queue, samples, SDL_GetTicks(), g_haptic_live);
     unsigned age = g_haptic_queue.last_take_age;
-    unsigned dropped = g_haptic_queue.dropped, received = g_haptic_queue.received;
     SDL_AtomicUnlock(&g_haptic_lock);
     if (age > g_haptic_stat_max_age) g_haptic_stat_max_age = age;
-    if (now - g_haptic_stat_at >= 5000) {
-        log_msg("haptics: 5s window sent=%u ack=%u max_ack_ms=%u max_pcm_age_ms=%u frames_in=%u dropped=%u",
-                g_haptic_stat_sent, g_haptic_stat_acks, g_haptic_stat_max_rtt, g_haptic_stat_max_age, received,
-                dropped);
-        g_haptic_stat_at = now;
-        g_haptic_stat_sent = g_haptic_stat_acks = g_haptic_stat_max_rtt = g_haptic_stat_max_age = 0;
-    }
     bool active = false;
     for (unsigned i = 0; i < count; i++) {
         if (samples[i].left || samples[i].right) active = true;
@@ -200,8 +203,46 @@ static void haptic_tick(void) {
     } else if (g_haptic_tail) {
         g_haptic_tail--;
         send_haptic(NULL, true);
-        if (!g_haptic_tail && g_pending) g_haptic_live = false;
+        if (!g_haptic_tail && g_pending) {
+            g_haptic_live = false;
+            g_haptic_last_send = 0;
+        }
     }
+}
+
+/* Sample the scheduler even if LS2 is busy; logging from haptic_tick alone
+ * hides transport starvation. ACK includes polling delay, not coil playback. */
+static void haptic_stats_tick(Uint32 now) {
+    if (!g_haptic_on) return;
+    if (g_haptic_last_tick) {
+        unsigned gap = now - g_haptic_last_tick;
+        if (gap > g_haptic_stat_max_tick_gap) g_haptic_stat_max_tick_gap = gap;
+    }
+    g_haptic_last_tick = now;
+    if (g_pending && (Sint32)(now - g_haptic_next) >= 0) {
+        if (g_sent_haptic) g_haptic_stat_due_wait_haptic++;
+        else g_haptic_stat_due_wait_control++;
+    }
+    unsigned depth = 0, oldest = 0, received = 0, dropped = 0;
+    if (!SDL_AtomicTryLock(&g_haptic_lock)) return;
+    depth = g_haptic_queue.count;
+    if (depth) oldest = SDL_GetTicks() - g_haptic_queue.arrival[g_haptic_queue.head];
+    received = g_haptic_queue.received;
+    dropped = g_haptic_queue.dropped;
+    SDL_AtomicUnlock(&g_haptic_lock);
+    if (depth > g_haptic_stat_depth) g_haptic_stat_depth = depth;
+    if (oldest > g_haptic_stat_oldest) g_haptic_stat_oldest = oldest;
+    if (now - g_haptic_stat_at < 5000) return;
+    log_msg("haptics: 5s window sent=%u ack=%u max_ack_ms=%u max_pcm_age_ms=%u frames_in=%u dropped=%u",
+            g_haptic_stat_sent, g_haptic_stat_acks, g_haptic_stat_max_rtt, g_haptic_stat_max_age, received, dropped);
+    log_msg("haptics: scheduler max_tick_gap_ms=%u max_send_gap_ms=%u due_wait_haptic=%u due_wait_control=%u",
+            g_haptic_stat_max_tick_gap, g_haptic_stat_max_send_gap, g_haptic_stat_due_wait_haptic,
+            g_haptic_stat_due_wait_control);
+    log_msg("haptics: queue peak_observed_frames=%u oldest_observed_ms=%u", g_haptic_stat_depth, g_haptic_stat_oldest);
+    g_haptic_stat_at = now;
+    g_haptic_stat_sent = g_haptic_stat_acks = g_haptic_stat_max_rtt = g_haptic_stat_max_age = 0;
+    g_haptic_stat_max_tick_gap = g_haptic_stat_max_send_gap = g_haptic_stat_due_wait_haptic = 0;
+    g_haptic_stat_due_wait_control = g_haptic_stat_depth = g_haptic_stat_oldest = 0;
 }
 
 static void send_led(bool clear) {
@@ -263,6 +304,7 @@ void dualsense_tick(void) {
             log_event(LOG_OK, "INPUT", "DualSense Bluetooth trigger transport ready");
         }
     }
+    haptic_stats_tick(SDL_GetTicks());
     if (g_pending) return;
     if (g_reset && g_address[0]) {
         g_reset = false;

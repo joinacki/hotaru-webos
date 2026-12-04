@@ -25,6 +25,8 @@ void input_tick(void) {
     dualsense_tick();
 }
 
+void input_shutdown(void) { gamepad_shutdown(); }
+
 #define TEXT_ECHO_MS 150 /* a digit's text event follows its key event within this */
 
 static struct {

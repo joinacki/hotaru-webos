@@ -1002,8 +1002,28 @@ int main(int argc, char **argv) {
     setenv("SHIM_PAD_NAME", "DualSense Wireless Controller", 1);
     setenv("SHIM_PAD_LAYOUT", "linux", 1);
     pad_plug("event13");
+    const char *blocked_grabs[] = { "button", "stick", "hat", "unknown", "grab-fail" };
+    for (size_t i = 0; i < sizeof(blocked_grabs) / sizeof(blocked_grabs[0]); i++) {
+        setenv("SHIM_PAD_HELD", blocked_grabs[i], 1);
+        pump(1800);
+        expect(input_pad_state() != PAD_ONLINE, "active/unknown controller or failed grab must not be acquired");
+    }
+    unsetenv("SHIM_PAD_HELD");
     pump(1800);
+    expect(input_pad_state() == PAD_ONLINE, "neutral controller is acquired after deferred grabs");
     input_set_streaming(true); /* the presses below stay out of Home */
+    input_pad_t recovered;
+    pad_ev(EV_ABS, ABS_Y, 255);
+    pump(40);
+    expect(input_pad_get(&recovered) && recovered.left_y > 10000, "stick input is active before dropped events");
+    setenv("SHIM_PAD_HELD", "stick", 1);
+    pad_ev(EV_SYN, SYN_DROPPED, 0);
+    pad_ev(EV_SYN, SYN_REPORT, 0);
+    pump(40);
+    expect(!input_pad_get(&recovered), "dropped events quarantine stale controller state");
+    unsetenv("SHIM_PAD_HELD");
+    pump(40);
+    expect(input_pad_get(&recovered) && recovered.left_y == 0, "neutral snapshot restores input after dropped events");
     expect(input_pad_rumbles() && !input_pad_touches(),
            "standard layout: rumble reaches the app, the touchpad is on its own unread node");
     static const struct {
