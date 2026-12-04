@@ -13,9 +13,7 @@ bool ls2_send_haptic_report(const char *address, const uint8_t report[142]);
 /* Active PCM only: no retry, two outstanding calls maximum. Control/silence
  * must wait for the PCM window to drain. All functions are main-thread only. */
 #define LS2_PCM_WINDOW 2
-typedef struct {
-    unsigned acked, failed, max_rtt_ms;
-} ls2_pcm_stats_t;
+typedef struct { unsigned acked, failed, max_rtt_ms; } ls2_pcm_stats_t;
 bool ls2_pcm_healthy(void);
 bool ls2_pcm_available(void);
 unsigned ls2_pcm_pending(void);
