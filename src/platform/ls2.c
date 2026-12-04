@@ -28,8 +28,8 @@ typedef union {
 } ls2_error_storage_t;
 
 #define PCM_ACK_TIMEOUT_MS 60
-#define LS2_REPLY_LIMIT 4096
-#define LS2_REPLY_DEPTH 16
+#define LS2_REPLY_LIMIT    4096
+#define LS2_REPLY_DEPTH    16
 
 typedef struct {
     token_t token;
