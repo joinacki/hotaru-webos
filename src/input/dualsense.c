@@ -122,7 +122,8 @@ void dualsense_reset(void) {
 void dualsense_end_session(void) {
     dualsense_reset();
     Uint32 deadline = SDL_GetTicks() + 550;
-    while ((g_pending || ls2_pcm_pending() || g_reset || g_haptic_stop || g_led_clear) && (Sint32)(SDL_GetTicks() - deadline) < 0) {
+    while ((g_pending || ls2_pcm_pending() || g_reset || g_haptic_stop || g_led_clear) &&
+           (Sint32)(SDL_GetTicks() - deadline) < 0) {
         dualsense_tick();
         if (g_pending || ls2_pcm_pending() || g_reset || g_haptic_stop || g_led_clear) SDL_Delay(2);
     }
@@ -246,8 +247,7 @@ static void haptic_stats_tick(Uint32 now) {
     }
     g_haptic_last_tick = now;
     if ((Sint32)(now - g_haptic_next) >= 0) {
-        if (ls2_pcm_pending() >= LS2_PCM_WINDOW || (g_pending && g_sent_haptic))
-            g_haptic_stat_due_wait_haptic++;
+        if (ls2_pcm_pending() >= LS2_PCM_WINDOW || (g_pending && g_sent_haptic)) g_haptic_stat_due_wait_haptic++;
         else if (g_pending) g_haptic_stat_due_wait_control++;
     }
     unsigned depth = 0, oldest = 0, received = 0, dropped = 0;
@@ -347,8 +347,7 @@ void dualsense_tick(void) {
      * window before issuing control, so no new PCM can overtake a reset. */
     bool control_due = g_reset || g_haptic_stop || g_led_clear || !g_online ||
                        (g_dirty && dualsense_ready() && (Sint32)(now - g_next_send) >= 0) ||
-                       (g_led_on && g_led_dirty && dualsense_indicators_ready() &&
-                        (Sint32)(now - g_led_next) >= 0);
+                       (g_led_on && g_led_dirty && dualsense_indicators_ready() && (Sint32)(now - g_led_next) >= 0);
     if (ls2_pcm_pending() && control_due) return;
     if (g_reset && g_address[0]) {
         g_reset = false;
