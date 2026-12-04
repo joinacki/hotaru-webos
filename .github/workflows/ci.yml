@@ -286,16 +286,17 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - name: Upload experimental IPK (no release)
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      - name: Stage experimental IPK (no release)
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hotaru-enhanced-m6-experimental
+          name: hotaru-enhanced-staging
           path: |
             dist/com.joinacki.hotaru.enhanced_*.ipk
             dist/com.joinacki.hotaru.enhanced_*.ipk.sha256
             dist/SOURCE.txt
             dist/native-sbom.cdx.json
+            dist/com.joinacki.hotaru.enhanced.manifest.json
             out/chiaki-lib-staging/native-receipt.json
           if-no-files-found: error
           retention-days: 3
@@ -372,6 +373,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Candidate bundle negative tests
+        run: python3 tests/baseline/test_candidate_bundle.py
       - name: SDK archive and receipt negative tests
         run: python3 tests/baseline/test_sdk_lock.py
       - name: Wheel lock and reproducibility negative tests
@@ -434,3 +437,51 @@ jobs:
           path: ${{ runner.temp }}/native-sbom-reports/coverage.json
           if-no-files-found: warn
           retention-days: 7
+
+
+  candidate:
+    name: Verified installation candidate
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [lint, host, security, tv, tv-rebuild, reproducibility, toolchain-evidence, native-sbom]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: hotaru-enhanced-staging
+          path: staging
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: '*-report'
+          path: reports
+      - name: Assemble and verify exact same-run candidate
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERSION: ${{ format('0.3.{0}', github.run_number) }}
+        run: |
+          set -euo pipefail
+          mkdir candidate
+          cp staging/dist/*.ipk staging/dist/*.ipk.sha256 staging/dist/*.manifest.json \
+            staging/dist/SOURCE.txt staging/dist/native-sbom.cdx.json candidate/
+          cp staging/out/chiaki-lib-staging/native-receipt.json candidate/
+          cp reports/clean-arm-reproducibility-report/repro-report.json candidate/
+          cp reports/native-sbom-coverage-report/coverage.json candidate/
+          cp reports/native-osv-advisory-report/osv-native-advisories.json candidate/
+          cp reports/trivy-security-report/inventory.json candidate/
+          cp docs/HARDWARE-ACCEPTANCE.md candidate/
+          cp docs/RELEASE-NOTES-CANDIDATE.md candidate/RELEASE_NOTES.md
+          python3 scripts/candidate_bundle.py assemble candidate \
+            --source "$SOURCE_COMMIT" --checkout "$(git rev-parse HEAD)" \
+            --version "$VERSION" --run-id "$GITHUB_RUN_ID"
+      - name: Upload verified installation candidate (no publication)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hotaru-enhanced-candidate
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 30
