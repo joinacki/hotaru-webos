@@ -144,9 +144,10 @@ unsigned ls2_pcm_pending(void) {
     return count;
 }
 
+bool ls2_pcm_healthy(void) { return !g.blocked && !g.pcm_failed && g.handle && g.context; }
+
 bool ls2_pcm_available(void) {
-    return !g.blocked && !g.pcm_failed && g.handle && g.context && g.result == LS2_IDLE &&
-           ls2_pcm_pending() < LS2_PCM_WINDOW;
+    return ls2_pcm_healthy() && g.result == LS2_IDLE && ls2_pcm_pending() < LS2_PCM_WINDOW;
 }
 
 ls2_pcm_stats_t ls2_pcm_take_stats(void) {
@@ -283,6 +284,7 @@ bool ls2_send_haptic_report(const char *address, const uint8_t report[142]) {
     (void)report;
     return false;
 }
+bool ls2_pcm_healthy(void) { return false; }
 bool ls2_pcm_available(void) { return false; }
 unsigned ls2_pcm_pending(void) { return 0; }
 bool ls2_send_pcm(const char *address, const uint8_t report[142]) {
