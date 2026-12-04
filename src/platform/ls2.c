@@ -146,9 +146,7 @@ unsigned ls2_pcm_pending(void) {
 
 bool ls2_pcm_healthy(void) { return !g.blocked && !g.pcm_failed && g.handle && g.context; }
 
-bool ls2_pcm_available(void) {
-    return ls2_pcm_healthy() && g.result == LS2_IDLE && ls2_pcm_pending() < LS2_PCM_WINDOW;
-}
+bool ls2_pcm_available(void) { return ls2_pcm_healthy() && g.result == LS2_IDLE && ls2_pcm_pending() < LS2_PCM_WINDOW; }
 
 ls2_pcm_stats_t ls2_pcm_take_stats(void) {
     ls2_pcm_stats_t stats = g.pcm_stats;
