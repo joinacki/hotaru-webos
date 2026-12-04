@@ -1,150 +1,135 @@
-name: Build and Release
+name: Promote approved CI package
 
 on:
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: "Release tag to ship (e.g. v0.2, or v0.2.0-rc1); release-notes/<tag>.md must be committed"
+      ci_run_id:
+        description: "Successful main CI run ID with verified installation candidate"
         required: true
         type: string
-      prerelease:
-        description: "Mark as pre-release"
-        required: false
+      approved_commit:
+        description: "Exact main commit tested by owner (40 lowercase hex)"
+        required: true
+        type: string
+      approved_ipk_sha256:
+        description: "SHA256 of exact IPK tested by owner"
+        required: true
+        type: string
+      hardware_accepted:
+        description: "Confirm owner hardware and release review of this exact IPK"
+        required: true
         type: boolean
         default: false
       draft:
         description: "Create as draft release"
-        required: false
+        required: true
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: hotaru-release-promotion
+  cancel-in-progress: false
+
 jobs:
-  prepare:
-    name: Prepare Release
+  verify:
+    name: Verify accepted main CI artifact
+    runs-on: ubuntu-24.04
     permissions:
-      contents: write
-    runs-on: ubuntu-latest
+      contents: read
+      actions: read
     outputs:
-      version: ${{ steps.version.outputs.version }}
-      prerelease: ${{ steps.version.outputs.prerelease }}
-
+      version: ${{ steps.run.outputs.version }}
+      commit: ${{ steps.run.outputs.commit }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Validate explicit release approval
+        id: run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.ci_run_id }}
+          APPROVED_COMMIT: ${{ inputs.approved_commit }}
+          APPROVED_SHA: ${{ inputs.approved_ipk_sha256 }}
+          ACCEPTED: ${{ inputs.hardware_accepted }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$ACCEPTED" = true
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$APPROVED_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{64}$ ]]
+          test "$APPROVED_COMMIT" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/accepted-run.json"
+          jq -e --arg sha "$APPROVED_COMMIT" --arg repo "$GITHUB_REPOSITORY" \
+            '.event == "push" and .head_branch == "main" and .head_sha == $sha and
+             .head_repository.full_name == $repo and .path == ".github/workflows/ci.yml" and
+             .status == "completed" and .conclusion == "success"' "$RUNNER_TEMP/accepted-run.json"
+          number=$(jq -er '.run_number' "$RUNNER_TEMP/accepted-run.json")
+          [[ "$number" =~ ^[1-9][0-9]*$ ]]
+          echo "version=0.3.$number" >> "$GITHUB_OUTPUT"
+          echo "commit=$APPROVED_COMMIT" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 0
-          persist-credentials: true # prepare job creates the approved tag
-
-      # the notes are the repository's, not an input: the tag must carry them, so what the
-      # release page shows is what the tagged commit reviewed (RELEASE_PROCESS.md)
-      - name: The release notes are committed for this tag
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          notes="release-notes/${RELEASE_TAG}.md"
-          [ -f "$notes" ] || {
-            echo "$notes is missing: commit the curated notes before releasing (RELEASE_PROCESS.md)" >&2; exit 1; }
-          [ -s "$notes" ] || { echo "$notes is empty" >&2; exit 1; }
-          echo "notes: $notes, $(wc -l <"$notes" | tr -d ' ') lines"
-
-      - name: Version from the tag
-        id: version
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-          PRERELEASE: ${{ inputs.prerelease }}
-        run: |
-          VERSION="${RELEASE_TAG#v}"
-          RC=false
-          # a release candidate builds the app version it is a candidate for: v0.1.0-rc1 is 0.1.0
-          if [[ "$VERSION" =~ ^(.+)-rc[0-9]+$ ]]; then
-            VERSION="${BASH_REMATCH[1]}"
-            RC=true
-          fi
-          # webOS wants three numbers: v0.2 is 0.2.0
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]] && VERSION="$VERSION.0"
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-            echo "Tag $RELEASE_TAG is not vMAJOR.MINOR, vMAJOR.MINOR.PATCH or one of them as -rcN"; exit 1; }
-          # an RC is never published as a full release, whatever the input says
-          if [[ "$RC" == true || "$PRERELEASE" == true ]]; then PRE=true; else PRE=false; fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
-          echo "Version: $VERSION (prerelease: $PRE)"
-
-      - name: Create and push release tag
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          if ! git rev-parse "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "Creating new tag: $RELEASE_TAG"
-            git tag -a "$RELEASE_TAG" -m "Release $RELEASE_TAG"
-            git push origin "$RELEASE_TAG"
-          else
-            echo "Tag $RELEASE_TAG already exists"
-          fi
-
-  build:
-    name: Build
-    runs-on: ubuntu-24.04-arm
-    needs: prepare
-
-    steps:
-      - name: Checkout the tag
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ inputs.release_tag }}
-          submodules: true
+          ref: ${{ steps.run.outputs.commit }}
           persist-credentials: false
-
-      - name: Build the .ipk
-        uses: ./.github/actions/build-ipk
+      - name: Download accepted package, never rebuild
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.ci_run_id }}
+        run: gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name hotaru-enhanced-candidate --dir candidate
+      - name: Verify same bytes, evidence and owner-approved digest
+        env:
+          COMMIT: ${{ steps.run.outputs.commit }}
+          VERSION: ${{ steps.run.outputs.version }}
+          RUN_ID: ${{ inputs.ci_run_id }}
+          APPROVED_SHA: ${{ inputs.approved_ipk_sha256 }}
+        run: |
+          set -euo pipefail
+          python3 scripts/candidate_bundle.py verify candidate \
+            --source "$COMMIT" --checkout "$COMMIT" --version "$VERSION" \
+            --run-id "$RUN_ID" --approved-sha256 "$APPROVED_SHA"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          version: ${{ needs.prepare.outputs.version }}
+          name: approved-package
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7
 
-      - name: Upload the package
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: ipk
-          path: |
-            dist/*.ipk
-            dist/*.ipk.sha256
-            dist/*.manifest.json
-
-  release:
-    name: Publish Release
+  publish:
+    name: Publish explicitly approved artifact
+    needs: verify
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
-    runs-on: ubuntu-latest
-    needs: [prepare, build]
-
     steps:
-      - name: Checkout the tag
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          ref: ${{ inputs.release_tag }}
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Download the package
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: ipk
-          path: dist
-
-      - name: Publish
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
-        with:
-          tag_name: ${{ inputs.release_tag }}
-          name: ${{ inputs.release_tag }}
-          body_path: release-notes/${{ inputs.release_tag }}.md
-          draft: ${{ inputs.draft }}
-          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
-          generate_release_notes: false
-          files: |
-            dist/*.ipk
-            dist/*.ipk.sha256
-            dist/*.manifest.json
+          name: approved-package
+          path: candidate
+      - name: Create exact tag and publish unchanged files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT: ${{ needs.verify.outputs.commit }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          APPROVED_SHA: ${{ inputs.approved_ipk_sha256 }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          set -euo pipefail
+          [[ "$COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$VERSION" =~ ^0\.3\.[1-9][0-9]*$ ]]
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{64}$ ]]
+          tag="v$VERSION"
+          ipk="candidate/com.joinacki.hotaru.enhanced_${VERSION}_arm.ipk"
+          printf '%s  %s\n' "$APPROVED_SHA" "$ipk" | sha256sum --check --strict
+          test -s candidate/RELEASE_NOTES.md
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" > "$RUNNER_TEMP/tag.json" 2>/dev/null; then
+            jq -e --arg sha "$COMMIT" '.object.type == "commit" and .object.sha == $sha' "$RUNNER_TEMP/tag.json"
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$COMMIT"
+          fi
+          flags=()
+          if [ "$DRAFT" = true ]; then flags+=(--draft); fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Hotaru Enhanced $VERSION" --notes-file candidate/RELEASE_NOTES.md \
+            "${flags[@]}" candidate/*
