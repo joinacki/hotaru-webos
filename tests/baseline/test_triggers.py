@@ -46,11 +46,26 @@ static unsigned sends, resets, cancels, opens, anonymous_opens, coil_sends, sile
 static bool deny_coils, deny_led;
 static unsigned led_sends, led_clears;
 static unsigned long token, delivered_token;
-static bool pending, deny, no_reply, wrong_token, missing_library, named_refused;
+static bool deny, no_reply, wrong_token, missing_library, named_refused;
+static bool newest_first, delivered_deny;
+static Uint32 reply_delay;
+static unsigned peak_pending;
 static char sent_address[18];
 static uint8_t last_report[142];
-static bool (*callback)(void *, void *, void *);
-static void *callback_ctx;
+typedef struct {
+    bool active;
+    unsigned long token;
+    Uint32 due;
+    uint8_t kind, mode;
+    bool (*callback)(void *, void *, void *);
+    void *ctx;
+} fake_call_t;
+static fake_call_t calls[LS2_PCM_WINDOW];
+static unsigned pending_count(void) {
+    unsigned n = 0;
+    for (unsigned i = 0; i < LS2_PCM_WINDOW; i++) if (calls[i].active) n++;
+    return n;
+}
 static int handle, context, message;
 
 int SDL_AtomicTryLock(SDL_SpinLock *lock) { if (*lock) return 0; *lock = 1; return 1; }
@@ -79,7 +94,7 @@ static bool reg(const char *name, void **h, void *e) {
     return true;
 }
 static bool unreg(void *h, void *e) {
-    assert(h == &handle); (void)e; pending = false; return true;
+    assert(h == &handle); (void)e; memset(calls, 0, sizeof(calls)); return true;
 }
 static bool attach(void *h, void *c, void *e) {
     (void)e; assert(h == &handle && c == &context); return true;
@@ -88,13 +103,13 @@ static void *context_new(void) { return &context; }
 static void context_unref(void *c) { assert(c == &context); }
 static const char *payload(void *m) {
     assert(m == &message);
-    return (deny || (deny_coils && last_report[0] == 0x32) || (deny_led && last_report[0] == 0x31 && !last_report[3])) ? "{\"returnValue\":false}" : "{\"returnValue\":true}";
+    return delivered_deny ? "{\"returnValue\":false}" : "{\"returnValue\":true}";
 }
 static unsigned long response_token(void *m) { assert(m == &message); return delivered_token; }
 static bool call(void *h, const char *uri, const char *body, bool (*cb)(void *, void *, void *),
                  void *ctx, unsigned long *out_token, void *e) {
     (void)e;
-    assert(h == &handle && !pending);
+    assert(h == &handle && pending_count() < LS2_PCM_WINDOW);
     assert(!strcmp(uri, "luna://com.webos.service.bluetooth2/hid/internal/sendData"));
     struct json_object *obj = json_tokener_parse(body), *address = NULL, *array = NULL, *other = NULL;
     assert(obj && json_object_object_length(obj) == 2);
@@ -135,22 +150,38 @@ static bool call(void *h, const char *uri, const char *body, bool (*cb)(void *, 
         coil_sends++;
         if (silent) silent_coils++;
     }
-    callback = cb;
-    callback_ctx = ctx;
-    *out_token = ++token;
-    pending = true;
-    return true;
+    for (unsigned i = 0; i < LS2_PCM_WINDOW; i++) {
+        if (calls[i].active) continue;
+        *out_token = ++token;
+        calls[i] = (fake_call_t){true, token, now + reply_delay, last_report[0], last_report[3], cb, ctx};
+        if (pending_count() > peak_pending) peak_pending = pending_count();
+        return true;
+    }
+    assert(false);
+    return false;
 }
 static bool cancel(void *h, unsigned long t, void *e) {
-    (void)e; assert(h == &handle && t == token);
-    cancels++; pending = false; return true;
+    (void)e; assert(h == &handle);
+    cancels++;
+    for (unsigned i = 0; i < LS2_PCM_WINDOW; i++)
+        if (calls[i].active && calls[i].token == t) calls[i].active = false;
+    return true;
 }
 static int iterate(void *c, int block) {
     assert(c == &context && !block);
-    if (!pending || no_reply) return 0;
-    delivered_token = wrong_token ? token - 1 : token;
-    pending = false;
-    assert(callback(&handle, &message, callback_ctx));
+    if (no_reply) return 0;
+    int selected = -1;
+    for (unsigned i = 0; i < LS2_PCM_WINDOW; i++) {
+        if (!calls[i].active || (Sint32)(now - calls[i].due) < 0) continue;
+        if (selected < 0 || (newest_first ? calls[i].token > calls[selected].token
+                                         : calls[i].token < calls[selected].token)) selected = (int)i;
+    }
+    if (selected < 0) return 0;
+    fake_call_t c = calls[selected];
+    calls[selected].active = false;
+    delivered_token = wrong_token ? c.token - 1 : c.token;
+    delivered_deny = deny || (deny_coils && c.kind == 0x32) || (deny_led && c.kind == 0x31 && !c.mode);
+    assert(c.callback(&handle, &message, c.ctx));
     return 1;
 }
 void *SDL_LoadObject(const char *name) {
@@ -344,6 +375,41 @@ int main(void) {
     assert(q.dropped == 30 && q.last_take_age == 0);
     puts("HAPTICS_PER_FRAME_DEADLINE=PASS");
     puts("HAPTICS_PCM_STEREO_AND_BOUNDED_QUEUE=PASS");
+
+    /* Real LS2 lane with delayed and reordered responses: two submissions
+     * before any acknowledgement, no third, and no control overtaking PCM. */
+    assert(ls2_open());
+    haptic_report(coil, 1, 1, samples);
+    reply_delay = 25;
+    unsigned before_async = coil_sends;
+    assert(ls2_send_pcm("aa:bb:cc:dd:ee:ff", coil));
+    now += 10;
+    assert(ls2_send_pcm("aa:bb:cc:dd:ee:ff", coil));
+    assert(ls2_pcm_pending() == 2 && peak_pending == 2);
+    assert(!ls2_pcm_available() && !ls2_send_pcm("aa:bb:cc:dd:ee:ff", coil));
+    assert(!ls2_send_trigger_report("aa:bb:cc:dd:ee:ff", report));
+    assert(coil_sends == before_async + 2);
+    now += 25;
+    newest_first = true;
+    assert(ls2_poll() == LS2_IDLE && ls2_pcm_pending() == 0);
+    ls2_pcm_stats_t stats = ls2_pcm_take_stats();
+    assert(stats.acked == 2 && !stats.failed && stats.max_rtt_ms == 35);
+    newest_first = false;
+    no_reply = true;
+    assert(ls2_send_pcm("aa:bb:cc:dd:ee:ff", coil));
+    now += 60;
+    assert(ls2_poll() == LS2_IDLE && ls2_pcm_pending() == 0);
+    stats = ls2_pcm_take_stats();
+    assert(stats.failed == 1 && !ls2_pcm_available());
+    assert(!ls2_send_pcm("aa:bb:cc:dd:ee:ff", coil));
+    no_reply = false;
+    reply_delay = 0;
+    assert(ls2_send_trigger_report("aa:bb:cc:dd:ee:ff", report));
+    assert(ls2_poll() == LS2_OK);
+    ls2_close();
+    /* Keep pre-existing lifecycle counter assertions independent. */
+    coil_sends = silent_coils = 0;
+    puts("HAPTICS_ASYNC_WINDOW_REORDER_TIMEOUT_BARRIER=PASS");
 
     dualsense_attach("aa:bb:cc:dd:ee:ff");
     ticks(3);
