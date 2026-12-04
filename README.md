@@ -2,13 +2,13 @@
 
 This is an independently installable experimental fork of [renjfk/Hotaru](https://github.com/renjfk/hotaru-webos), retaining its original history, AGPL-3.0 license with OpenSSL exception and third-party notices. The upstream README follows below for attribution and historical context.
 
-**No stable fork release exists.** Use only the validated CI artifact with ID `com.joinacki.hotaru.enhanced` and name `Hotaru Enhanced`. Do not install an upstream-ID package in place of the experimental app. Keep the original Hotaru installed; sign in independently in Enhanced, and close one client before streaming with the other. Adaptive triggers are not implemented yet.
+**No stable fork release exists.** Use the `hotaru-enhanced-candidate` artifact from a successful fork CI run, with ID `com.joinacki.hotaru.enhanced` and name `Hotaru Enhanced`. Keep original Hotaru installed and close one client before streaming with the other. The candidate implements experimental Bluetooth DualSense adaptive triggers, native haptics, touchpad, motion and indicators; the full LG C5 hardware acceptance is still pending. Upstream feature/hardware claims below are historical, not certification of this fork.
 
-See [experimental installation and acceptance](docs/EXPERIMENTAL.md).
+See [experimental installation](docs/EXPERIMENTAL.md) and the [combined hardware acceptance checklist](docs/HARDWARE-ACCEPTANCE.md).
 
 ---
 
-[![CI](https://github.com/renjfk/hotaru-webos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/renjfk/hotaru-webos/actions/workflows/ci.yml)
+[![CI](https://github.com/joinacki/hotaru-webos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joinacki/hotaru-webos/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Latest Release](https://img.shields.io/github/v/release/renjfk/hotaru-webos)](https://github.com/renjfk/hotaru-webos/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/renjfk/hotaru-webos/total)](https://github.com/renjfk/hotaru-webos/releases)
