@@ -89,6 +89,7 @@ typedef struct {
 /* registers the keypad indev on `group` and grabs a pad if one is present */
 void input_init(lv_group_t *group, const input_hooks_t *hooks);
 void input_tick(void); /* every main-loop iteration: pad, hotplug, repeat, scrolling */
+void input_shutdown(void);
 /* SDL_KEYDOWN from the TV remote (or a keyboard). A plain digit key types its digit at once: the
  * TV may not send text events for the remote's number keys, and when it does (a desktop keyboard
  * does) the echo that follows is dropped. With Shift/Ctrl/Alt held the text event decides. */
