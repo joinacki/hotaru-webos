@@ -613,6 +613,105 @@ int main(void) {
     assert(led_clears == before_clear + 1);
     dualsense_shutdown();
     puts("LED_DISABLE_FAILURE_ISOLATION_AND_TEARDOWN=PASS");
+
+    /* Persistent effects: refresh current bytes at 2 Hz without making an
+     * identical console event reset the clock, or catching up after a stall. */
+    dualsense_attach("aa:bb:cc:dd:ee:ff");
+    ticks(3);
+    assert(dualsense_ready());
+    epoch = dualsense_epoch();
+    dualsense_effects(&fx, epoch);
+    ticks(1);
+    unsigned refreshed = sends;
+    ticks(24);
+    assert(sends == refreshed);
+    dualsense_effects(&fx, epoch);
+    ticks(1);
+    assert(sends == refreshed + 1 && last_report[24] == fx.left[0] && last_report[13] == fx.right[0]);
+    now += 5000;
+    dualsense_tick();
+    assert(sends == refreshed + 2);
+    dualsense_tick();
+    assert(sends == refreshed + 2);
+
+    /* A one-sided OFF supersedes the old effect, including on refresh. */
+    trigger_effects_t one_off = fx;
+    memset(one_off.left, 0, sizeof(one_off.left));
+    dualsense_effects(&one_off, epoch);
+    dualsense_tick();
+    assert(sends == refreshed + 3 && last_report[24] == 0x05 && last_report[13] == fx.right[0]);
+    ticks(25);
+    assert(sends == refreshed + 4 && last_report[24] == 0x05 && last_report[13] == fx.right[0]);
+    trigger_effects_t all_off = {0};
+    dualsense_effects(&all_off, epoch);
+    dualsense_tick();
+    assert(sends == refreshed + 5);
+    assert_reset();
+    ticks(100);
+    assert(sends == refreshed + 5);
+    puts("TRIGGER_REFRESH_LATEST_STATE_AND_OFF=PASS");
+
+    /* A due refresh drains PCM first. OFF arriving during the drain must
+     * replace the pending refresh, not revive the preceding resistance. */
+    dualsense_effects(&fx, epoch);
+    ticks(1);
+    refreshed = sends;
+    ticks(24);
+    dualsense_haptics_enable(true);
+    reply_delay = 25;
+    dualsense_haptics_frame(full_pcm, sizeof(full_pcm));
+    dualsense_tick();
+    assert(ls2_pcm_pending() == 1);
+    now += 10;
+    dualsense_haptics_frame(full_pcm, sizeof(full_pcm));
+    dualsense_tick();
+    assert(ls2_pcm_pending() == 2);
+    now += 10;
+    dualsense_tick();
+    assert(sends == refreshed && ls2_pcm_pending() == 2);
+    dualsense_effects(&all_off, epoch);
+    now += 5;
+    dualsense_tick();
+    assert(sends == refreshed && ls2_pcm_pending() == 1);
+    now += 10;
+    dualsense_tick();
+    assert(sends == refreshed + 1 && !ls2_pcm_pending());
+    assert_reset();
+    reply_delay = 0;
+    dualsense_end_session();
+    refreshed = sends;
+    dualsense_effects(&fx, epoch);
+    ticks(100);
+    assert(sends == refreshed);
+    dualsense_shutdown();
+    puts("TRIGGER_REFRESH_PCM_DRAIN_AND_EPOCH=PASS");
+
+    /* The 32-bit SDL clock wraps during a long-running TV session. */
+    now = UINT32_MAX - 300;
+    dualsense_attach("aa:bb:cc:dd:ee:ff");
+    ticks(3);
+    assert(dualsense_ready());
+    epoch = dualsense_epoch();
+    dualsense_effects(&fx, epoch);
+    ticks(1);
+    refreshed = sends;
+    ticks(24);
+    assert(sends == refreshed);
+    ticks(1);
+    assert(sends == refreshed + 1);
+    dualsense_tick();
+    /* A refused refresh preserves the existing fail-closed behavior. */
+    no_reply = true;
+    ticks(25);
+    assert(sends == refreshed + 2);
+    ticks(14);
+    assert(!dualsense_ready() && sends == refreshed + 3);
+    assert_reset();
+    no_reply = false;
+    ticks(100);
+    assert(sends == refreshed + 3 && !dualsense_ready());
+    dualsense_shutdown();
+    puts("TRIGGER_REFRESH_TIMER_WRAP_AND_TIMEOUT=PASS");
     return 0;
 }
 '''
