@@ -312,6 +312,8 @@ sync_chiaki_src() {
     done
     rsync -a --delete --exclude=/src/thread.c --exclude=/src/common.c "$CHIAKI_NG/lib/" "$CHIAKI_SRC/lib/"
 
+    "$HOST_PYTHON" "$ROOT/scripts/harden_chiaki_tls.py" "$CHIAKI_NG" "$CHIAKI_SRC"
+
     # The SDK sysroot is glibc 2.12 (the floor for every binary built with it). It has neither
     # pthread_clockjoin_np (2.31) nor aligned_alloc (2.16). pthread_timedjoin_np takes a CLOCK_REALTIME
     # deadline, so the deadline is recomputed on that clock (set_timeout() uses CLOCK_MONOTONIC).
