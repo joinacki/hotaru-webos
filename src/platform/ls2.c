@@ -27,6 +27,14 @@ typedef union {
     unsigned char bytes[128];
 } ls2_error_storage_t;
 
+#define PCM_ACK_TIMEOUT_MS 60
+
+typedef struct {
+    token_t token;
+    Uint32 sent_at;
+    bool active;
+} pcm_slot_t;
+
 static struct {
     void *lib, *glib;
     LSHandle *handle;
@@ -46,7 +54,9 @@ static struct {
     token_t token;
     Uint32 deadline;
     ls2_result_t result;
-    bool blocked;
+    bool blocked, pcm_failed;
+    pcm_slot_t pcm[LS2_PCM_WINDOW];
+    ls2_pcm_stats_t pcm_stats;
 } g;
 
 #define LOAD(object, member, name)                                                                                     \
@@ -118,23 +128,60 @@ fail:
     return false;
 }
 
-static bool on_reply(LSHandle *handle, LSMessage *message, void *ctx) {
-    (void)handle;
-    (void)ctx;
-    if (g.result != LS2_PENDING || g.response_token(message) != g.token) return true;
+static bool reply_ok(LSMessage *message) {
     const char *payload = g.payload(message);
     struct json_object *obj = payload ? json_tokener_parse(payload) : NULL, *value = NULL;
     bool ok = obj && json_object_object_get_ex(obj, "returnValue", &value) &&
               json_object_is_type(value, json_type_boolean) && json_object_get_boolean(value);
     if (obj) json_object_put(obj);
-    g.result = ok ? LS2_OK : LS2_FAILED;
-    if (!ok) log_msg("triggers: LS2 sendData refused");
+    return ok;
+}
+
+unsigned ls2_pcm_pending(void) {
+    unsigned count = 0;
+    for (unsigned i = 0; i < LS2_PCM_WINDOW; i++)
+        if (g.pcm[i].active) count++;
+    return count;
+}
+
+bool ls2_pcm_healthy(void) { return !g.blocked && !g.pcm_failed && g.handle && g.context; }
+
+bool ls2_pcm_available(void) { return ls2_pcm_healthy() && g.result == LS2_IDLE && ls2_pcm_pending() < LS2_PCM_WINDOW; }
+
+ls2_pcm_stats_t ls2_pcm_take_stats(void) {
+    ls2_pcm_stats_t stats = g.pcm_stats;
+    memset(&g.pcm_stats, 0, sizeof(g.pcm_stats));
+    return stats;
+}
+
+static bool on_reply(LSHandle *handle, LSMessage *message, void *ctx) {
+    (void)ctx;
+    if (handle != g.handle || g.blocked) return true;
+    token_t token = g.response_token(message);
+    if (g.result == LS2_PENDING && token == g.token) {
+        g.result = reply_ok(message) ? LS2_OK : LS2_FAILED;
+        if (g.result == LS2_FAILED) log_msg("triggers: LS2 sendData refused");
+        return true;
+    }
+    for (unsigned i = 0; i < LS2_PCM_WINDOW; i++) {
+        pcm_slot_t *slot = &g.pcm[i];
+        if (!slot->active || token != slot->token) continue;
+        slot->active = false;
+        if (reply_ok(message)) {
+            unsigned rtt = SDL_GetTicks() - slot->sent_at;
+            g.pcm_stats.acked++;
+            if (rtt > g.pcm_stats.max_rtt_ms) g.pcm_stats.max_rtt_ms = rtt;
+        } else {
+            g.pcm_stats.failed++;
+            g.pcm_failed = true;
+        }
+        break;
+    }
     return true;
 }
 
-static bool send_report(const char *address, const uint8_t *report, size_t length) {
-    if (g.blocked || !g.handle || !g.context || g.result == LS2_PENDING || !trigger_address_valid(address))
-        return false;
+static bool send_report(const char *address, const uint8_t *report, size_t length, token_t *token) {
+    if (g.blocked || !g.handle || !g.context || !trigger_address_valid(address)) return false;
     if ((length != TRIGGER_REPORT_LEN || report[0] != 0x31) && (length != HAPTIC_REPORT_LEN || report[0] != 0x32))
         return false;
     char payload[4 * HAPTIC_REPORT_LEN + 64];
@@ -150,21 +197,43 @@ static bool send_report(const char *address, const uint8_t *report, size_t lengt
     memcpy(payload + used, "]}", 3);
     ls2_error_storage_t err;
     g.error_init(&err);
-    g.token = 0;
+    *token = 0;
     bool ok = g.call(g.handle, "luna://com.webos.service.bluetooth2/hid/internal/sendData", payload, on_reply, NULL,
-                     &g.token, &err);
+                     token, &err);
     g.error_free(&err);
+    return ok;
+}
+
+static bool send_control(const char *address, const uint8_t *report, size_t length) {
+    if (g.result == LS2_PENDING || ls2_pcm_pending()) return false;
+    bool ok = send_report(address, report, length, &g.token);
     g.result = ok ? LS2_PENDING : LS2_FAILED;
     g.deadline = SDL_GetTicks() + 250;
     return ok;
 }
 
 bool ls2_send_trigger_report(const char *address, const uint8_t report[78]) {
-    return send_report(address, report, TRIGGER_REPORT_LEN);
+    return send_control(address, report, TRIGGER_REPORT_LEN);
 }
 
 bool ls2_send_haptic_report(const char *address, const uint8_t report[142]) {
-    return send_report(address, report, HAPTIC_REPORT_LEN);
+    return send_control(address, report, HAPTIC_REPORT_LEN);
+}
+
+bool ls2_send_pcm(const char *address, const uint8_t report[142]) {
+    if (!ls2_pcm_available() || report[0] != 0x32) return false;
+    for (unsigned i = 0; i < LS2_PCM_WINDOW; i++) {
+        pcm_slot_t *slot = &g.pcm[i];
+        if (slot->active) continue;
+        slot->sent_at = SDL_GetTicks();
+        if (!send_report(address, report, HAPTIC_REPORT_LEN, &slot->token)) {
+            g.pcm_failed = true;
+            return false;
+        }
+        slot->active = true;
+        return true;
+    }
+    return false;
 }
 
 ls2_result_t ls2_poll(void) {
@@ -178,6 +247,23 @@ ls2_result_t ls2_poll(void) {
         g.error_free(&err);
         g.result = LS2_FAILED;
         log_msg("triggers: LS2 reply timed out");
+    }
+    /* A timed-out call may already have reached the service. Stop the PCM
+     * lane rather than opening new slots indefinitely on a stalled service. */
+    for (unsigned i = 0; i < LS2_PCM_WINDOW; i++) {
+        pcm_slot_t *slot = &g.pcm[i];
+        if (!slot->active || SDL_GetTicks() - slot->sent_at < PCM_ACK_TIMEOUT_MS) continue;
+        ls2_error_storage_t err;
+        g.error_init(&err);
+        bool cancelled = g.cancel(g.handle, slot->token, &err);
+        g.error_free(&err);
+        slot->active = false;
+        g.pcm_stats.failed++;
+        g.pcm_failed = true;
+        if (!cancelled) {
+            g.blocked = true;
+            log_msg("haptics: LS2 cancel failed; transport blocked");
+        }
     }
     ls2_result_t result = g.result;
     if (result != LS2_PENDING) g.result = LS2_IDLE;
@@ -196,6 +282,15 @@ bool ls2_send_haptic_report(const char *address, const uint8_t report[142]) {
     (void)report;
     return false;
 }
+bool ls2_pcm_healthy(void) { return false; }
+bool ls2_pcm_available(void) { return false; }
+unsigned ls2_pcm_pending(void) { return 0; }
+bool ls2_send_pcm(const char *address, const uint8_t report[142]) {
+    (void)address;
+    (void)report;
+    return false;
+}
+ls2_pcm_stats_t ls2_pcm_take_stats(void) { return (ls2_pcm_stats_t){ 0 }; }
 ls2_result_t ls2_poll(void) { return LS2_IDLE; }
 void ls2_close(void) {}
 #endif
