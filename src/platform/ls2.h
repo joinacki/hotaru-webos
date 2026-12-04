@@ -16,6 +16,7 @@ bool ls2_send_haptic_report(const char *address, const uint8_t report[142]);
 typedef struct {
     unsigned acked, failed, max_rtt_ms;
 } ls2_pcm_stats_t;
+bool ls2_pcm_healthy(void);
 bool ls2_pcm_available(void);
 unsigned ls2_pcm_pending(void);
 bool ls2_send_pcm(const char *address, const uint8_t report[142]);
