@@ -47,7 +47,8 @@ static bool deny_coils, deny_led;
 static unsigned led_sends, led_clears;
 static unsigned long token, delivered_token;
 static bool deny, no_reply, wrong_token, missing_library, named_refused;
-static bool newest_first, delivered_deny;
+static bool newest_first, delivered_deny, cancel_refused;
+static const char *reply_override;
 static Uint32 reply_delay;
 static unsigned peak_pending;
 static char sent_address[18];
@@ -103,6 +104,7 @@ static void *context_new(void) { return &context; }
 static void context_unref(void *c) { assert(c == &context); }
 static const char *payload(void *m) {
     assert(m == &message);
+    if (reply_override) return reply_override;
     return delivered_deny ? "{\"returnValue\":false}" : "{\"returnValue\":true}";
 }
 static unsigned long response_token(void *m) { assert(m == &message); return delivered_token; }
@@ -163,6 +165,7 @@ static bool call(void *h, const char *uri, const char *body, bool (*cb)(void *, 
 static bool cancel(void *h, unsigned long t, void *e) {
     (void)e; assert(h == &handle);
     cancels++;
+    if (cancel_refused) return false;
     for (unsigned i = 0; i < LS2_PCM_WINDOW; i++)
         if (calls[i].active && calls[i].token == t) calls[i].active = false;
     return true;
@@ -712,6 +715,56 @@ int main(void) {
     assert(sends == refreshed + 3 && !dualsense_ready());
     dualsense_shutdown();
     puts("TRIGGER_REFRESH_TIMER_WRAP_AND_TIMEOUT=PASS");
+
+    /* Real parser rejects malformed, non-boolean, overly deep and oversized
+     * replies without logging their contents or granting readiness. */
+    assert(ls2_open());
+    trigger_report(report, 0, NULL);
+    static const char *bad_replies[] = {
+        "", "null", "true", "[]", "{}", "{\"returnValue\":1}",
+        "{\"returnValue\":\"true\"}", "{\"returnValue\":true}garbage",
+        "{\"returnValue\":true}{\"x\":1}", "{\"returnValue\":true,}",
+        "{\"returnValue\":true,\"x\":\"\xff\"}",
+        "{\"returnValue\":true,\"x\":[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]}"
+    };
+    for (unsigned i = 0; i < sizeof(bad_replies) / sizeof(*bad_replies); i++) {
+        reply_override = bad_replies[i];
+        assert(ls2_send_trigger_report("aa:bb:cc:dd:ee:ff", report));
+        assert(ls2_poll() == LS2_FAILED);
+    }
+    char oversized[4098];
+    memset(oversized, ' ', sizeof(oversized));
+    memcpy(oversized, "{\"returnValue\":true}", 20);
+    oversized[sizeof(oversized) - 1] = 0;
+    reply_override = oversized;
+    assert(ls2_send_trigger_report("aa:bb:cc:dd:ee:ff", report));
+    assert(ls2_poll() == LS2_FAILED);
+    reply_override = "{\"returnValue\":true,\"extra\":42} \n";
+    assert(ls2_send_trigger_report("aa:bb:cc:dd:ee:ff", report));
+    assert(ls2_poll() == LS2_OK);
+    reply_override = NULL;
+    assert(!ls2_send_trigger_report("aa:bb:cc:dd:ee:ff", NULL));
+    assert(ls2_poll() == LS2_FAILED);
+    assert(!ls2_send_pcm("aa:bb:cc:dd:ee:ff", NULL));
+    puts("LS2_BOUNDED_STRICT_REPLY=PASS");
+
+    /* Failed cancellation means the old call may still be in the service:
+     * neither a reset nor another PCM request may reuse the blocked handle. */
+    no_reply = cancel_refused = true;
+    assert(ls2_send_trigger_report("aa:bb:cc:dd:ee:ff", report));
+    now += 251;
+    assert(ls2_poll() == LS2_FAILED);
+    assert(!ls2_pcm_healthy() && !ls2_open());
+    assert(!ls2_send_trigger_report("aa:bb:cc:dd:ee:ff", report));
+    assert(!ls2_send_pcm("aa:bb:cc:dd:ee:ff", coil));
+    no_reply = cancel_refused = false;
+    assert(ls2_poll() == LS2_FAILED); /* late callback must not grant success */
+    ls2_close();
+    assert(ls2_open());
+    assert(ls2_send_trigger_report("aa:bb:cc:dd:ee:ff", report));
+    assert(ls2_poll() == LS2_OK);
+    ls2_close();
+    puts("LS2_CONTROL_CANCEL_FAILURE_FENCE=PASS");
     return 0;
 }
 '''
