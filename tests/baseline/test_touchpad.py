@@ -254,7 +254,7 @@ def main():
         exe = base / "test-touchpad"
         subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                         "-fsanitize=undefined", "-fno-sanitize-recover=all",
-                        "-Dioctl=touch_test_ioctl", "-I", str(ROOT / "src"), str(driver),
+                        "-Dioctl=touch_test_ioctl", "-DHOTARU_TEST_EVDEV_FIFO=1", "-I", str(ROOT / "src"), str(driver),
                         str(ROOT / "src/input/touchpad.c"), str(ROOT / "src/input/touchpad_device.c"),
                         str(ROOT / "src/input/trigger_report.c"), "-o", str(exe)], check=True)
         subprocess.run([str(exe), str(base)], check=True)

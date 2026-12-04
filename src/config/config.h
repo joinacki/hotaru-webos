@@ -12,16 +12,17 @@
  * survives reboots (moonlight-tv keeps its pairing keys there the same way).
  * TODO(path): confirm on the TV whether an update over the same app id keeps
  * that directory; an uninstall certainly removes it. Elsewhere (macOS) the
- * default is $HOME/.hotaru-enhanced. If the directory cannot be created the file
- * goes to /tmp/hotaru-enhanced (cleared on boot) and a warning is logged.
+ * default is $HOME/.hotaru-enhanced. Only if neither path is supplied, use
+ * /tmp/hotaru-enhanced. Unsafe or unavailable selected paths disable persistence.
+ * Credentials remain plaintext protected by owner-only permissions, not encrypted.
  *
  * Format: UTF-8 text, one `key=value` per line, '#' starts a comment line.
  * The value is everything after the first '='; in strings `\\`, `\n` and `\r`
  * are escaped. Byte arrays are lower-case hex. Hosts are `host.<i>.<field>`
  * with i = 0..CONFIG_MAX_HOSTS-1. Unknown keys and invalid values are skipped,
  * so a missing, partial or corrupt file falls back to the defaults. Saving
- * writes a temp file (mode 0600: it holds keys and tokens) and renames it over
- * the old one, so a crash mid-write never leaves a truncated file.
+ * uses an exclusive 0600 temporary file in a pinned 0700 directory and atomically
+ * renames it over the old one. Symlinks, hardlinks and unsafe ownership are rejected.
  *
  *   version=1
  *   device_uid=0000000700410080<32 hex>

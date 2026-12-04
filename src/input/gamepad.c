@@ -28,6 +28,7 @@
 #include "dualsense.h"
 #include "touchpad_device.h"
 #include "motion_device.h"
+#include "evdev_open.h"
 
 #define DS4_CROSS    0x131
 #define DS4_CIRCLE   0x132
@@ -426,21 +427,12 @@ bool gamepad_try_acquire(void) {
     if (!d) return false;
     struct dirent *e;
     while (g_pad_fd < 0 && (e = readdir(d))) {
-        if (strncmp(e->d_name, "event", 5) != 0) continue;
+        if (!evdev_event_name(e->d_name)) continue;
         char path[300]; /* INPUT_DIR + d_name (up to 255) */
-        snprintf(path, sizeof(path), "%s/%s", INPUT_DIR, e->d_name);
-        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        int n = snprintf(path, sizeof(path), "%s/%s", INPUT_DIR, e->d_name);
+        if (n < 0 || (size_t)n >= sizeof(path)) continue;
+        int fd = evdev_open_node(path, O_RDONLY);
         if (fd < 0) continue;
-        /* rumble needs a writable fd (the probe uploaded an FF_RUMBLE effect). A FIFO
-         * (host tests) stays read-only: an extra writer would hide EOF on unplug. */
-        struct stat st_fd;
-        if (fstat(fd, &st_fd) == 0 && !S_ISFIFO(st_fd.st_mode)) {
-            int rw = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
-            if (rw >= 0) {
-                close(fd);
-                fd = rw;
-            }
-        }
         char name[160] = { 0 };
         ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
         /* the TV's own nodes: "LGE ..." / "LG ..." and, on webOS 11, the virtual "Smart Remote RCU Input"
@@ -452,6 +444,24 @@ bool gamepad_try_acquire(void) {
         if (!pad) {
             close(fd);
             continue;
+        }
+        /* Request writable access only after classifying the pad, and only for
+         * devices advertising rumble. Never adopt a different node on reopen. */
+        unsigned char writable_ff[(FF_CNT + 7) / 8] = { 0 };
+        bool writable = false;
+        if (ioctl(fd, EVIOCGBIT(EV_FF, sizeof(writable_ff)), writable_ff) >= 0 && GETBIT(writable_ff, FF_RUMBLE)) {
+            int rw = evdev_reopen_writable(path, fd);
+            if (rw >= 0) {
+                close(fd);
+                fd = rw;
+                writable = true;
+            }
+#ifdef HOTARU_TEST_EVDEV_FIFO
+            /* The harness emulates FF ioctls on a read-only FIFO. Never open
+             * a writer here: doing so would hide the simulated unplug EOF. */
+            struct stat mock;
+            if (fstat(fd, &mock) == 0 && S_ISFIFO(mock.st_mode)) writable = true;
+#endif
         }
         unsigned char keys[(KEY_CNT + 7) / 8] = { 0 };
         bool std = ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 && GETBIT(keys, BTN_THUMBR) &&
@@ -499,7 +509,7 @@ bool gamepad_try_acquire(void) {
             g_btn_map_n = sizeof(g_ds4_buttons) / sizeof(g_ds4_buttons[0]);
         }
         unsigned char ff[(FF_CNT + 7) / 8] = { 0 }, abs_bits[(ABS_CNT + 7) / 8] = { 0 };
-        g_can_rumble = ioctl(fd, EVIOCGBIT(EV_FF, sizeof(ff)), ff) >= 0 && GETBIT(ff, FF_RUMBLE);
+        g_can_rumble = writable && ioctl(fd, EVIOCGBIT(EV_FF, sizeof(ff)), ff) >= 0 && GETBIT(ff, FF_RUMBLE);
         /* A DualShock 3 has no touchpad, but it sends its button pressures on axes named ABS_MT_*
          * too (0x35 among them), so its kind decides, not the bitmap (docs/ds3-map-observed.txt) */
         bool has_mt =
@@ -580,10 +590,8 @@ static void gamepad_lost(const char *why) {
 
 static bool gamepad_healthy(void) {
     int ver;
-    struct stat st_path, st_fd;
     if (ioctl(g_pad_fd, EVIOCGVERSION, &ver) < 0 && (errno == ENODEV || errno == EBADF)) return false;
-    if (stat(g_pad_path, &st_path) < 0 || fstat(g_pad_fd, &st_fd) < 0) return false;
-    return st_path.st_rdev == st_fd.st_rdev && st_path.st_ino == st_fd.st_ino;
+    return evdev_path_matches(g_pad_path, g_pad_fd);
 }
 
 /* D-pad -> the raw bits, and (unless streaming) the same keypad queue as the TV remote */

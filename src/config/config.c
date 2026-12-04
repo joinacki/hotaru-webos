@@ -33,6 +33,8 @@ static config_psn_t g_psn[CONFIG_MAX_ACCOUNTS];
 static int g_psn_count;
 static char g_duid[CONFIG_DUID_LEN + 1];
 static char g_dir[512], g_path[600];
+static int g_dirfd = -1;
+#define CONFIG_MAX_BYTES (128 * 1024)
 
 config_t *config_get(void) { return &g_config; }
 
@@ -47,35 +49,70 @@ const char *config_codec_name(video_codec_t codec) {
 
 /* ---------- location ---------- */
 
+/* HOME and explicit config parent paths are provided by the launcher. Pin the
+ * final private directory by descriptor; do not follow its final symlink. */
 static bool mkdir_p(const char *dir) {
     char tmp[sizeof(g_dir)];
     snprintf(tmp, sizeof(tmp), "%s", dir);
     for (char *p = tmp + 1; *p; p++) {
         if (*p != '/') continue;
         *p = '\0';
-        mkdir(tmp, 0700); /* EEXIST and friends: the final stat() decides */
+        if (mkdir(tmp, 0700) != 0 && errno != EEXIST) return false;
         *p = '/';
     }
-    mkdir(tmp, 0700);
+    return mkdir(tmp, 0700) == 0 || errno == EEXIST;
+}
+
+static int open_private_dir(const char *dir) {
+    if (!mkdir_p(dir)) return -1;
+    int fd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return -1;
     struct stat st;
-    return stat(tmp, &st) == 0 && S_ISDIR(st.st_mode) && access(tmp, W_OK) == 0;
+    if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 0022) ||
+        fchmod(fd, 0700) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
 }
 
 static void resolve_path(void) {
     if (g_path[0]) return;
     const char *env = getenv("HOTARU_CONFIG_DIR"), *home = getenv("HOME");
-    if (env && *env) snprintf(g_dir, sizeof(g_dir), "%s", env);
+    int n;
+    if (env && *env) n = snprintf(g_dir, sizeof(g_dir), "%s", env);
 #ifdef __linux__
-    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_CONFIG_SUBDIR, home);
+    else if (home && *home) n = snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_CONFIG_SUBDIR, home);
 #else
-    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_DESKTOP_SUBDIR, home);
+    else if (home && *home) n = snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_DESKTOP_SUBDIR, home);
 #endif
-    if (!g_dir[0] || !mkdir_p(g_dir)) {
-        if (g_dir[0]) log_event(LOG_WARN, "CONFIG", "%s is not writable, settings last until reboot", g_dir);
-        snprintf(g_dir, sizeof(g_dir), "%s", FALLBACK_DIR);
-        mkdir_p(g_dir);
+    else n = snprintf(g_dir, sizeof(g_dir), "%s", FALLBACK_DIR);
+    if (n < 0 || (size_t)n >= sizeof(g_dir) || g_dir[0] != '/') {
+        log_event(LOG_ERR, "CONFIG", "Invalid configuration directory; persistence disabled");
+        return;
+    }
+    /* Reject trailing slashes so O_NOFOLLOW applies to the actual directory. */
+    while (n > 1 && g_dir[n - 1] == '/') g_dir[--n] = '\0';
+    if (n == 1 || strstr(g_dir, "/../") || strstr(g_dir, "/./") || !strcmp(g_dir + n - 2, "/.") ||
+        (n >= 3 && !strcmp(g_dir + n - 3, "/.."))) {
+        log_event(LOG_ERR, "CONFIG", "Invalid configuration directory; persistence disabled");
+        return;
     }
     snprintf(g_path, sizeof(g_path), "%s/" FILE_NAME, g_dir);
+    g_dirfd = open_private_dir(g_dir);
+    if (g_dirfd < 0)
+        log_event(LOG_ERR, "CONFIG", "Unsafe or unavailable configuration directory; persistence disabled");
+}
+
+static bool private_file(const struct stat *st) {
+    return S_ISREG(st->st_mode) && st->st_uid == geteuid() && st->st_nlink == 1 && !(st->st_mode & 0022);
+}
+
+static bool destination_safe(void) {
+    struct stat st;
+    if (g_dirfd < 0) return false;
+    if (fstatat(g_dirfd, FILE_NAME, &st, AT_SYMLINK_NOFOLLOW) != 0) return errno == ENOENT;
+    return private_file(&st) && st.st_size <= CONFIG_MAX_BYTES;
 }
 
 const char *config_path(void) {
@@ -155,21 +192,39 @@ static void write_all(FILE *f) {
 
 bool config_save(void) {
     resolve_path();
-    char tmp[sizeof(g_path) + 8];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", g_path);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600); /* keys and tokens: owner only */
-    FILE *f = fd >= 0 ? fdopen(fd, "w") : NULL;
+    if (!destination_safe()) {
+        log_event(LOG_ERR, "CONFIG", "Unsafe configuration destination; not saved");
+        return false;
+    }
+    /* Exclusive creation, relative to the already-open directory. Never open
+     * an existing temp file, even if a stale file or link has the same name. */
+    char tmp[96];
+    int fd = -1;
+    for (unsigned i = 0; i < 128; i++) {
+        snprintf(tmp, sizeof(tmp), ".hotaru-save-%ld-%u", (long)getpid(), i);
+        fd = openat(g_dirfd, tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+        if (fd >= 0 || errno != EEXIST) break;
+    }
+    if (fd < 0) {
+        log_event(LOG_ERR, "CONFIG", "Cannot create private configuration temporary file");
+        return false;
+    }
+    FILE *f = fchmod(fd, 0600) == 0 ? fdopen(fd, "w") : NULL;
     if (!f) {
-        log_event(LOG_ERR, "CONFIG", "cannot write %s: %s", tmp, strerror(errno));
-        if (fd >= 0) close(fd);
+        close(fd);
+        unlinkat(g_dirfd, tmp, 0);
         return false;
     }
     write_all(f);
     bool ok = !ferror(f) && fflush(f) == 0 && fsync(fileno(f)) == 0;
     if (fclose(f) != 0) ok = false;
-    if (!ok || rename(tmp, g_path) != 0) {
-        log_event(LOG_ERR, "CONFIG", "saving %s failed: %s", g_path, strerror(errno));
-        unlink(tmp);
+    if (!ok || !destination_safe() || renameat(g_dirfd, tmp, g_dirfd, FILE_NAME) != 0) {
+        unlinkat(g_dirfd, tmp, 0);
+        log_event(LOG_ERR, "CONFIG", "Atomic configuration save failed");
+        return false;
+    }
+    if (fsync(g_dirfd) != 0) {
+        log_event(LOG_WARN, "CONFIG", "Configuration saved, directory sync failed");
         return false;
     }
     return true;
@@ -341,9 +396,21 @@ static void reset(void) {
 bool config_load(void) {
     reset();
     resolve_path();
-    FILE *f = fopen(g_path, "r");
+    if (g_dirfd < 0) return false;
+    int fd = openat(g_dirfd, FILE_NAME, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        log_msg("config: file unavailable, using defaults");
+        return false;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !private_file(&st) || st.st_size > CONFIG_MAX_BYTES || fchmod(fd, 0600) != 0) {
+        close(fd);
+        log_event(LOG_ERR, "CONFIG", "Unsafe configuration file; not loaded");
+        return false;
+    }
+    FILE *f = fdopen(fd, "r");
     if (!f) {
-        log_msg("config: no file at %s, using defaults", g_path);
+        close(fd);
         return false;
     }
     static config_host_t hosts[CONFIG_MAX_HOSTS];
@@ -367,7 +434,12 @@ bool config_load(void) {
         *eq = '\0';
         apply(line, eq + 1, hosts, seen);
     }
-    fclose(f);
+    bool read_ok = !ferror(f);
+    if (fclose(f) != 0) read_ok = false;
+    if (!read_ok) {
+        reset();
+        return false;
+    }
     validate();
     /* accounts: the indexed block, else the single account an older file stored */
     for (int i = 0; i < CONFIG_MAX_ACCOUNTS; i++) {

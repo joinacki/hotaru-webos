@@ -91,7 +91,7 @@ def inputs():
     paths = [ROOT / p for p in ("native-dependencies.lock.json", "scripts/native_dependencies.py",
                                "scripts/chiaki-lib-build-webos.sh", "scripts/webos-sdk.sh",
                                "sdk-lock.json", "scripts/sdk_lock.py", "host-python-requirements.txt",
-                               "scripts/host_python_lock.py", "scripts/reproducible_archives.py")]
+                               "scripts/host_python_lock.py", "scripts/reproducible_archives.py", "scripts/harden_chiaki_tls.py")]
     for c in staged_components():
         paths.extend(patch_paths(c))
     return {str(p.relative_to(ROOT)): digest(p) for p in paths}
@@ -203,6 +203,9 @@ def sbom(ipk):
                       {"name": "hotaru:source:url", "value": c["url"]}]
         for p in c.get("patches", []):
             props.append({"name": "hotaru:patch:" + p["commit"] + ":sha256", "value": p["sha256"]})
+        if name == "chiaki-ng":
+            props.append({"name": "hotaru:local-hardening:sha256",
+                          "value": receipt["inputs"]["scripts/harden_chiaki_tls.py"]})
         if "license_note" in c:
             props.append({"name": "hotaru:license:note", "value": c["license_note"]})
         components.append({"type": "library", "bom-ref": "native:" + name, "name": name, "version": version,

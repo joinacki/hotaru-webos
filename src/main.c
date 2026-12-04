@@ -5,9 +5,8 @@
  *
  * Probe mode (log.h) is forced on for the run by HOTARU_PROBE=1, by the flag file
  * PROBE_FLAG (touch it over SSH before launching), or by a launch parameter
- * {"probe": true} (webOS hands a native app its parameters on the command line; every
- * argument is logged at startup to confirm how). In probe mode the loop also logs every
- * SDL event and, every PROBE_FRAME_MS, how many frames were drawn and what they cost.
+ * {"probe": true} (webOS hands a native app its parameters on the command line).
+ * Probe logs event types, not launch arguments or keyboard input, and frame timing.
  */
 #include <SDL.h>
 #include <lvgl.h>
@@ -52,13 +51,9 @@ static void probe_sdl_event(const SDL_Event *e) {
     if (!log_probe_on()) return;
     switch (e->type) {
         case SDL_KEYDOWN:
-        case SDL_KEYUP:
-            log_probe("sdl: key %s sym 0x%x \"%s\" scancode %d mod 0x%x%s", e->type == SDL_KEYDOWN ? "down" : "up",
-                      (unsigned)e->key.keysym.sym, SDL_GetKeyName(e->key.keysym.sym), (int)e->key.keysym.scancode,
-                      (unsigned)e->key.keysym.mod, e->key.repeat ? " repeat" : "");
-            break;
-        case SDL_TEXTINPUT: log_probe("sdl: text \"%s\"", e->text.text); break;
-        case SDL_TEXTEDITING: log_probe("sdl: editing \"%s\"", e->edit.text); break;
+        case SDL_KEYUP: log_probe("sdl: keyboard event (content omitted)"); break;
+        case SDL_TEXTINPUT:
+        case SDL_TEXTEDITING: log_probe("sdl: text event (content omitted)"); break;
         case SDL_MOUSEMOTION:
             if ((Sint32)(SDL_GetTicks() - motion_next) < 0) break; /* a pointer streams these */
             motion_next = SDL_GetTicks() + 250;
@@ -168,7 +163,7 @@ int main(int argc, char **argv) {
     tv_identity_log(); /* model and webOS version first: a report that names them needs no follow-up question */
     log_msg(HOTARU_APP_NAME " %s starting (LVGL %d.%d.%d)", HOTARU_VERSION, LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR,
             LVGL_VERSION_PATCH);
-    for (int i = 1; i < argc; i++) log_msg("argument %d: %s", i, argv[i]);
+    log_msg("launch argument count: %d (values omitted)", argc - 1);
 
 #ifndef HOTARU_SIM
     /* the TV keeps the Back key for itself unless the app claims it; after this the

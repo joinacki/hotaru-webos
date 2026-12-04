@@ -31,6 +31,7 @@
 #include <unistd.h>
 
 #include "../log.h"
+#include "evdev_open.h"
 #include "touchpad.h"
 
 #define BIT(bits, n)        (((bits)[(n) / 8] >> ((n) % 8)) & 1u)
@@ -126,12 +127,11 @@ static void scan(uint32_t now) {
     int selected = -1;
     motion_sensor_t chosen = { 0 };
     for (struct dirent *e; (e = readdir(dir));) {
-        if (strncmp(e->d_name, "event", 5) != 0 || !e->d_name[5] || e->d_name[5 + strspn(e->d_name + 5, "0123456789")])
-            continue;
+        if (!evdev_event_name(e->d_name)) continue;
         char path[600];
         int n = snprintf(path, sizeof(path), "%s/%s", g_directory, e->d_name);
         if (n < 0 || (size_t)n >= sizeof(path)) continue;
-        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+        int fd = evdev_open_node(path, O_RDONLY);
         if (fd < 0) continue;
         motion_sensor_t sensor = { 0 };
         if (!candidate(fd, &sensor)) {
@@ -194,9 +194,8 @@ void motion_device_tick(uint32_t now) {
         if (g_fd < 0) return;
     }
     if ((int32_t)(now - g_health) >= 0) {
-        struct stat path, fd;
         g_health = now + MOTION_HEALTH_MS;
-        if (stat(g_path, &path) < 0 || fstat(g_fd, &fd) < 0 || !same_node(&path, &fd)) {
+        if (!evdev_path_matches(g_path, g_fd)) {
             drop();
             return;
         }
