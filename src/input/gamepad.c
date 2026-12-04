@@ -235,6 +235,9 @@ static int g_hatx, g_haty;
 static uint8_t g_ds3_dpad; /* the DS3's D-pad buttons held (no hat switch: they become hat events) */
 static lv_key_t g_dpad_key;
 static Uint32 g_dpad_next, g_last_tick;
+static lv_key_t g_stick_key;
+static Uint32 g_stick_next;
+static bool g_input_desync, g_sync_boundary;
 static char g_pad_path[300], g_pad_name[160];
 static bool g_pad_seen; /* attached at least once: offline vs never found */
 /* what the node offers: a DualSense on webOS 6 has neither (no EV_FF, no ABS_MT_*), a DualShock 4 both */
@@ -422,6 +425,38 @@ bool gamepad_battery(int *pct) {
     return true;
 }
 
+/* The system may already have seen a press before we take exclusive ownership.
+ * Refuse unknown or active input instead of hiding its release from webOS.
+ * This reduces the handover race; EVIOCGRAB itself has no atomic neutral predicate. */
+static bool gamepad_neutral(int fd) {
+    unsigned char keys[(KEY_CNT + 7) / 8] = { 0 }, abs[(ABS_CNT + 7) / 8] = { 0 };
+    if (ioctl(fd, EVIOCGKEY(sizeof(keys)), keys) < 0 || ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs)), abs) < 0)
+        return false;
+    for (size_t i = 0; i < sizeof(keys); i++)
+        if (keys[i]) return false;
+    const int codes[] = { ABS_X, ABS_Y, DS4_RSTICK_X, DS4_RSTICK_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y };
+    for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
+        int raw = layout_raw_abs(codes[i]);
+        if (!GETBIT(abs, raw)) continue;
+        struct input_absinfo ai;
+        if (ioctl(fd, EVIOCGABS(raw), &ai) < 0 || ai.maximum <= ai.minimum) return false;
+        int64_t span = (int64_t)ai.maximum - ai.minimum;
+        int64_t offset = (int64_t)ai.value - ai.minimum;
+        if (offset < 0 || offset > span) return false;
+        if (i >= 6) {
+            if (ai.value != 0) return false;
+        } else if (i >= 4) {
+            if (offset * 10 > span) return false;
+        } else {
+            /* +/- 15% of full travel around the center (30% of half travel). */
+            int64_t delta = 2 * offset - span;
+            if (delta < 0) delta = -delta;
+            if (delta * 10 > span * 3) return false;
+        }
+    }
+    return GETBIT(abs, ABS_X) && GETBIT(abs, ABS_Y);
+}
+
 bool gamepad_try_acquire(void) {
     DIR *d = opendir(INPUT_DIR);
     if (!d) return false;
@@ -473,8 +508,17 @@ bool gamepad_try_acquire(void) {
                 g_layout == LAYOUT_STD   ? "standard Linux (BTN_THUMBR, no BTN_C/Z)"
                 : g_layout == LAYOUT_DS3 ? "hid-sony Sixaxis (DualShock 3)"
                                          : "LG uhid");
-        if (ioctl(fd, EVIOCGRAB, 1) < 0) log_msg("gamepad %s grab FAILED: %s", path, strerror(errno));
-        else log_msg("gamepad %s \"%s\" grabbed", path, name);
+        if (!gamepad_neutral(fd)) {
+            log_probe("gamepad: grab deferred until neutral state");
+            close(fd);
+            continue;
+        }
+        if (ioctl(fd, EVIOCGRAB, 1) < 0) {
+            log_msg("gamepad %s grab FAILED: %s", path, strerror(errno));
+            close(fd);
+            continue;
+        }
+        log_msg("gamepad %s \"%s\" grabbed", path, name);
         struct {
             int code;
             axis_t *axis;
@@ -532,6 +576,7 @@ bool gamepad_try_acquire(void) {
         g_ff_id = -1;
         g_rum_l = g_rum_r = 0;
         g_pad_fd = fd;
+        g_input_desync = g_sync_boundary = false;
         g_pad_seen = true;
         g_touch_click_hidden = false;
         if (g_layout == LAYOUT_STD && !g_can_touch) touchpad_device_select(fd, INPUT_DIR);
@@ -557,7 +602,24 @@ bool gamepad_try_acquire(void) {
     return g_pad_fd >= 0;
 }
 
-/* drop the pad and reset transient input so nothing stays held */
+/* Reset input state without closing the descriptor (also used after SYN_DROPPED). */
+static void gamepad_reset_input(void) {
+    scroll_reset();
+    g_hatx = g_haty = 0;
+    g_ds3_dpad = 0;
+    g_dpad_key = g_stick_key = 0;
+    g_dpad_next = g_stick_next = g_last_tick = 0;
+    memset(&g_pad, 0, sizeof(g_pad));
+    memset(&g_chord, 0, sizeof(g_chord));
+    g_lx.value = (g_lx.min + g_lx.max) / 2;
+    g_ly.value = (g_ly.min + g_ly.max) / 2;
+    g_rx.value = (g_rx.min + g_rx.max) / 2;
+    g_ry.value = (g_ry.min + g_ry.max) / 2;
+    g_l2.value = g_l2.min;
+    g_r2.value = g_r2.min;
+}
+
+/* Drop the pad and reset transient input so nothing stays held. */
 static void gamepad_lost(const char *why) {
     if (g_pad_fd < 0) return;
     dualsense_detach();
@@ -567,26 +629,18 @@ static void gamepad_lost(const char *why) {
     ioctl(g_pad_fd, EVIOCGRAB, 0);
     close(g_pad_fd);
     g_pad_fd = -1;
-    scroll_reset();
-    g_hatx = g_haty = 0;
-    g_ds3_dpad = 0;
-    g_dpad_key = 0;
-    memset(&g_pad, 0, sizeof(g_pad)); /* nothing stays held on the console side either */
-    memset(&g_chord, 0, sizeof(g_chord));
+    gamepad_reset_input();
+    g_input_desync = g_sync_boundary = false;
     g_ff_id = -1; /* the effect dies with the fd */
     g_rum_l = g_rum_r = 0;
     g_can_rumble = g_can_touch = false;
-    g_lx.value = (g_lx.min + g_lx.max) / 2;
-    g_ly.value = (g_ly.min + g_ly.max) / 2;
-    g_rx.value = (g_rx.min + g_rx.max) / 2;
-    g_ry.value = (g_ry.min + g_ry.max) / 2;
-    g_l2.value = g_l2.min;
-    g_r2.value = g_r2.min;
     g_pad_next_scan = SDL_GetTicks() + PAD_RESCAN_MS;
     log_msg("gamepad %s lost: %s", g_pad_path, why);
     log_event(LOG_ERR, "INPUT", "gamepad offline");
     notify_state();
 }
+
+void gamepad_shutdown(void) { gamepad_lost("shutdown"); }
 
 static bool gamepad_healthy(void) {
     int ver;
@@ -717,9 +771,6 @@ static void gamepad_button(int code, int value) {
 
 /* Left stick as a second D-pad: the dominant axis past STICK_NAV_ON presses that
  * direction, with the D-pad's auto-repeat; back under STICK_NAV_OFF releases it. */
-static lv_key_t g_stick_key;
-static Uint32 g_stick_next;
-
 static void stick_nav(float x, float y, Uint32 now) {
     float ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
     lv_key_t k = 0;
@@ -760,6 +811,17 @@ void gamepad_tick(void) {
     struct input_event ev;
     ssize_t n;
     while ((n = read(g_pad_fd, &ev, sizeof(ev))) == (ssize_t)sizeof(ev)) {
+        if (ev.type == EV_SYN && ev.code == SYN_DROPPED) {
+            gamepad_reset_input();
+            g_input_desync = true;
+            g_sync_boundary = false;
+            log_msg("gamepad: input desynchronized; waiting for neutral state");
+            continue;
+        }
+        if (g_input_desync) {
+            if (ev.type == EV_SYN && ev.code == SYN_REPORT) g_sync_boundary = true;
+            continue;
+        }
         int raw = ev.code;
         /* the DS3's D-pad: four buttons where a hat switch would be (no table knows them) */
         if (ev.type == EV_KEY && g_layout == LAYOUT_DS3 && ds3_dpad_button(raw)) {
@@ -795,6 +857,13 @@ void gamepad_tick(void) {
     }
     if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
         gamepad_lost(n == 0 ? "end of stream" : strerror(errno));
+        return;
+    }
+    if (g_input_desync) {
+        if (g_sync_boundary && gamepad_neutral(g_pad_fd)) {
+            g_input_desync = g_sync_boundary = false;
+            log_msg("gamepad: neutral input synchronization restored");
+        }
         return;
     }
     bool motion_before = motion_device_ready();
@@ -837,7 +906,7 @@ static uint8_t axis_u8(const axis_t *a, uint8_t dflt) {
 }
 
 bool gamepad_get(input_pad_t *out) {
-    if (g_pad_fd < 0 || !out) return false;
+    if (g_pad_fd < 0 || g_input_desync || !out) return false;
     Uint32 now = SDL_GetTicks();
     out->buttons = g_pad.buttons & ~g_chord.hidden & ~CHORD_BTNS;
     if (chord_delayed(0, now)) out->buttons |= PAD_BTN_SHARE;
