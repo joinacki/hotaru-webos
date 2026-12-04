@@ -28,6 +28,8 @@ typedef union {
 } ls2_error_storage_t;
 
 #define PCM_ACK_TIMEOUT_MS 60
+#define LS2_REPLY_LIMIT 4096
+#define LS2_REPLY_DEPTH 16
 
 typedef struct {
     token_t token;
@@ -106,10 +108,12 @@ bool ls2_open(void) {
     LOAD(g.glib, context_unref, "g_main_context_unref");
     ls2_error_storage_t err;
     g.error_init(&err);
+    bool anonymous = false;
     bool ok = g.reg(HOTARU_APP_ID, &g.handle, &err);
     g.error_free(&err);
     if (!ok) {
         g.handle = NULL;
+        anonymous = true;
         g.error_init(&err);
         ok = g.reg(NULL, &g.handle, &err);
         g.error_free(&err);
@@ -121,6 +125,7 @@ bool ls2_open(void) {
     ok = g.attach(g.handle, g.context, &err);
     g.error_free(&err);
     if (!ok) goto fail;
+    log_msg("triggers: LS2 registration=%s", anonymous ? "anonymous-compat" : "named");
     return true;
 fail:
     ls2_close();
@@ -130,10 +135,18 @@ fail:
 
 static bool reply_ok(LSMessage *message) {
     const char *payload = g.payload(message);
-    struct json_object *obj = payload ? json_tokener_parse(payload) : NULL, *value = NULL;
-    bool ok = obj && json_object_object_get_ex(obj, "returnValue", &value) &&
+    if (!payload) return false;
+    size_t length = strnlen(payload, LS2_REPLY_LIMIT + 1);
+    if (!length || length > LS2_REPLY_LIMIT) return false;
+    struct json_tokener *tok = json_tokener_new_ex(LS2_REPLY_DEPTH);
+    if (!tok) return false;
+    json_tokener_set_flags(tok, JSON_TOKENER_STRICT | JSON_TOKENER_VALIDATE_UTF8);
+    struct json_object *obj = json_tokener_parse_ex(tok, payload, (int)length + 1), *value = NULL;
+    bool ok = json_tokener_get_error(tok) == json_tokener_success && obj &&
+              json_object_is_type(obj, json_type_object) && json_object_object_get_ex(obj, "returnValue", &value) &&
               json_object_is_type(value, json_type_boolean) && json_object_get_boolean(value);
     if (obj) json_object_put(obj);
+    json_tokener_free(tok);
     return ok;
 }
 
@@ -181,7 +194,7 @@ static bool on_reply(LSHandle *handle, LSMessage *message, void *ctx) {
 }
 
 static bool send_report(const char *address, const uint8_t *report, size_t length, token_t *token) {
-    if (g.blocked || !g.handle || !g.context || !trigger_address_valid(address)) return false;
+    if (g.blocked || !g.handle || !g.context || !report || !trigger_address_valid(address)) return false;
     if ((length != TRIGGER_REPORT_LEN || report[0] != 0x31) && (length != HAPTIC_REPORT_LEN || report[0] != 0x32))
         return false;
     char payload[4 * HAPTIC_REPORT_LEN + 64];
@@ -221,7 +234,7 @@ bool ls2_send_haptic_report(const char *address, const uint8_t report[142]) {
 }
 
 bool ls2_send_pcm(const char *address, const uint8_t report[142]) {
-    if (!ls2_pcm_available() || report[0] != 0x32) return false;
+    if (!ls2_pcm_available() || !report || report[0] != 0x32) return false;
     for (unsigned i = 0; i < LS2_PCM_WINDOW; i++) {
         pcm_slot_t *slot = &g.pcm[i];
         if (slot->active) continue;
@@ -243,8 +256,12 @@ ls2_result_t ls2_poll(void) {
     if (g.result == LS2_PENDING && (Sint32)(SDL_GetTicks() - g.deadline) >= 0) {
         ls2_error_storage_t err;
         g.error_init(&err);
-        g.cancel(g.handle, g.token, &err);
+        bool cancelled = g.cancel(g.handle, g.token, &err);
         g.error_free(&err);
+        if (!cancelled) {
+            g.blocked = true;
+            log_msg("triggers: LS2 cancel failed; transport blocked");
+        }
         g.result = LS2_FAILED;
         log_msg("triggers: LS2 reply timed out");
     }
