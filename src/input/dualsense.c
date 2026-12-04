@@ -163,11 +163,11 @@ void dualsense_effects(const trigger_effects_t *effects, unsigned epoch) {
     trigger_effects_t normalized = *effects;
     trigger_effect_normalize(normalized.left);
     trigger_effect_normalize(normalized.right);
-    if (g_raw_left != effects->left[0] || g_raw_right != effects->right[0] ||
-        normalized.left[0] != g_effects.left[0] || normalized.right[0] != g_effects.right[0]) {
-        log_msg("triggers: mode t=%u epoch=%u raw=%02x/%02x normalized=%02x/%02x", SDL_GetTicks(),
-                dualsense_epoch(), (unsigned)effects->left[0], (unsigned)effects->right[0],
-                (unsigned)normalized.left[0], (unsigned)normalized.right[0]);
+    if (g_raw_left != effects->left[0] || g_raw_right != effects->right[0] || normalized.left[0] != g_effects.left[0] ||
+        normalized.right[0] != g_effects.right[0]) {
+        log_msg("triggers: mode t=%u epoch=%u raw=%02x/%02x normalized=%02x/%02x", SDL_GetTicks(), dualsense_epoch(),
+                (unsigned)effects->left[0], (unsigned)effects->right[0], (unsigned)normalized.left[0],
+                (unsigned)normalized.right[0]);
     }
     g_raw_left = effects->left[0];
     g_raw_right = effects->right[0];
@@ -348,8 +348,8 @@ void dualsense_tick(void) {
                 log_msg("haptics: LS2 silence reply failed; coil lane disabled");
             }
         } else if (result != LS2_OK) {
-            log_msg("triggers: control ACK failed t=%u epoch=%u reset=%u refresh=%u", SDL_GetTicks(),
-                    dualsense_epoch(), (unsigned)g_sent_reset, (unsigned)g_trigger_sent_refresh);
+            log_msg("triggers: control ACK failed t=%u epoch=%u reset=%u refresh=%u", SDL_GetTicks(), dualsense_epoch(),
+                    (unsigned)g_sent_reset, (unsigned)g_trigger_sent_refresh);
             /* A failed active report may have reached the pad: attempt a reset once. */
             if (!g_sent_reset) g_reset = true;
             failed();
@@ -380,8 +380,7 @@ void dualsense_tick(void) {
     if (g_pending) return;
     /* Stop producing PCM whenever a control command is due. Drain the small
      * window before issuing control, so no new PCM can overtake a reset. */
-    bool control_due = g_reset || g_haptic_stop || g_led_clear || !g_online ||
-                       trigger_due(now) ||
+    bool control_due = g_reset || g_haptic_stop || g_led_clear || !g_online || trigger_due(now) ||
                        (g_led_on && g_led_dirty && dualsense_indicators_ready() && (Sint32)(now - g_led_next) >= 0);
     if (ls2_pcm_pending() && control_due) return;
     if (g_reset && g_address[0]) {
@@ -444,8 +443,8 @@ void dualsense_tick(void) {
         g_trigger_sent_at = SDL_GetTicks();
         g_next_send = g_trigger_sent_at + 20;
         g_trigger_refresh_at = g_trigger_sent_at + TRIGGER_REFRESH_MS;
-        log_probe("triggers: send t=%u epoch=%u refresh=%u L2=%02x R2=%02x", g_trigger_sent_at,
-                  dualsense_epoch(), (unsigned)g_trigger_sent_refresh, (unsigned)g_trigger_sent.left[0],
+        log_probe("triggers: send t=%u epoch=%u refresh=%u L2=%02x R2=%02x", g_trigger_sent_at, dualsense_epoch(),
+                  (unsigned)g_trigger_sent_refresh, (unsigned)g_trigger_sent.left[0],
                   (unsigned)g_trigger_sent.right[0]);
         g_pending = ls2_send_trigger_report(g_address, report);
         if (!g_pending) {
