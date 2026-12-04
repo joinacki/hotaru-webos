@@ -203,6 +203,9 @@ def sbom(ipk):
                       {"name": "hotaru:source:url", "value": c["url"]}]
         for p in c.get("patches", []):
             props.append({"name": "hotaru:patch:" + p["commit"] + ":sha256", "value": p["sha256"]})
+        if name == "chiaki-ng":
+            props.append({"name": "hotaru:local-hardening:sha256",
+                          "value": receipt["inputs"]["scripts/harden_chiaki_tls.py"]})
         if "license_note" in c:
             props.append({"name": "hotaru:license:note", "value": c["license_note"]})
         components.append({"type": "library", "bom-ref": "native:" + name, "name": name, "version": version,
