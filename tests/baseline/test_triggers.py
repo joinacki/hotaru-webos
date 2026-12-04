@@ -467,6 +467,45 @@ int main(void) {
     dualsense_shutdown();
     puts("HAPTICS_FAILURE_ISOLATION_AND_STOP=PASS");
 
+    /* Exercise the actual scheduler, not just the raw LS2 API. Hold ACKs
+     * for 25 ms, fill both slots and skip an interval without replay. */
+    dualsense_attach("aa:bb:cc:dd:ee:ff");
+    ticks(3);
+    assert(dualsense_ready());
+    dualsense_haptics_enable(true);
+    reply_delay = 25;
+    uint8_t full_pcm[128];
+    memcpy(full_pcm, pcm, sizeof(pcm));
+    memcpy(full_pcm + sizeof(pcm), pcm, sizeof(full_pcm) - sizeof(pcm));
+    unsigned scheduled = coil_sends;
+    dualsense_haptics_frame(full_pcm, sizeof(full_pcm));
+    dualsense_tick();
+    assert(coil_sends == scheduled + 1 && ls2_pcm_pending() == 1);
+    now += 10;
+    dualsense_haptics_frame(full_pcm, sizeof(full_pcm));
+    dualsense_tick();
+    assert(coil_sends == scheduled + 2 && ls2_pcm_pending() == 2);
+    now += 11;
+    dualsense_haptics_frame(full_pcm, sizeof(full_pcm));
+    dualsense_tick();
+    assert(coil_sends == scheduled + 2 && ls2_pcm_pending() == 2);
+    now += 4;
+    dualsense_tick();
+    assert(coil_sends == scheduled + 2 && ls2_pcm_pending() == 1);
+    now += 7;
+    dualsense_haptics_frame(full_pcm, sizeof(full_pcm));
+    dualsense_tick();
+    assert(coil_sends == scheduled + 3 && ls2_pcm_pending() == 2);
+    unsigned old_reset = resets;
+    dualsense_reset();
+    assert(resets == old_reset && ls2_pcm_pending() == 2);
+    dualsense_end_session();
+    assert(!ls2_pcm_pending() && resets == old_reset + 1 && dualsense_ready());
+    assert(!dualsense_haptics_active() && last_report[0] == 0x32);
+    reply_delay = 0;
+    dualsense_shutdown();
+    puts("HAPTICS_ASYNC_SCHEDULER_DROP_AND_DRAIN=PASS");
+
     uint8_t light[78];
     indicator_state_t lights = { .mask = LED_RGB | LED_PLAYER, .rgb = { 12, 34, 56 }, .player = 2 };
     indicator_report(light, 15, &lights);
