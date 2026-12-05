@@ -129,4 +129,50 @@ with tempfile.TemporaryDirectory() as tmp:
         assert victim.read_bytes() == b"untouched"
         if kind == "hardlink":
             path.unlink()
+    # Reproduce the actual LG C5 default HOME layout reported in #32.
+    # The TV-specific build may tighten the legacy app-owned 0777 directory,
+    # but must not accept explicit overrides, links or unsafe files.
+    tv_binary = root / "driver-tv"
+    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-pthread",
+                    "-DHOTARU_HAVE_NDL=1", "-I", str(ROOT / "src"),
+                    str(source), str(ROOT / "src/config/config.c"),
+                    str(ROOT / "src/log.c"), "-o", str(tv_binary)], check=True)
+
+    def tv_invoke(home, operation, override=None):
+        env = dict(os.environ, HOME=str(home))
+        env.pop("HOTARU_CONFIG_DIR", None)
+        if override is not None:
+            env["HOTARU_CONFIG_DIR"] = str(override)
+        subprocess.run([str(tv_binary), operation], env=env, check=True, timeout=5)
+
+    tv_home = root / "tv-home"
+    tv_home.mkdir(mode=0o777)
+    tv_home.chmod(0o777)
+    tv_dir = tv_home / "conf-enhanced"
+    tv_dir.mkdir(mode=0o700)
+    tv_invoke(tv_home, "save")
+    tv_target = tv_dir / filename
+    saved = tv_target.read_bytes()
+    tv_dir.chmod(0o777)
+    tv_invoke(tv_home, "load")
+    assert mode(tv_dir) == 0o700 and mode(tv_home) == 0o777
+    assert mode(tv_target) == 0o600 and tv_target.read_bytes() == saved
+    tv_invoke(tv_home, "save")
+    tv_invoke(tv_home, "load")
+    tv_dir.chmod(0o777)
+    tv_invoke(tv_home, "reject", override=tv_dir)
+    assert mode(tv_dir) == 0o777
+    tv_dir.chmod(0o775)
+    tv_invoke(tv_home, "reject")
+    assert mode(tv_dir) == 0o775
+    tv_dir.chmod(0o777)
+    tv_target.chmod(0o666)
+    tv_invoke(tv_home, "reject")
+    assert mode(tv_dir) == 0o700 and mode(tv_target) == 0o666
+    alias_home = root / "tv-alias-home"
+    alias_home.mkdir()
+    (alias_home / "conf-enhanced").symlink_to(good, target_is_directory=True)
+    tv_invoke(alias_home, "reject")
+    assert mode(good) == 0o700 and victim.read_bytes() == b"untouched"
+    print("WEBOS_CONFIG_LEGACY_MODE_MIGRATION=PASS (owner-only, default HOME, restart, unsafe-file rejection)")
     print("PRIVATE_CONFIG_AND_LOG=PASS (roundtrip, migration, links, FIFO, unsafe modes, redaction)")
