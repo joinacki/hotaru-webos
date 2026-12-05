@@ -1253,7 +1253,8 @@ static bool psn_token_refresh(int ai) {
             if (k >= 0) {
                 config_psn_set_tokens(k, access, new_refresh[0] ? new_refresh : refresh,
                                       (long long)time(NULL) + (expires > 0 ? expires : 3600));
-                config_save();
+                if (!config_save())
+                    log_event(LOG_ERR, "CONFIG", "PSN renewal is temporary; settings could not be saved");
             }
             ok = true;
             log_msg("psn: access token refreshed");

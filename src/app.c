@@ -857,7 +857,7 @@ static void reg_event(const session_reg_event_t *ev) {
             g_reg.account = k;
             memcpy(g_reg.account_id, ev->psn.account_id, sizeof(g_reg.account_id));
             memcpy(g_reg.linked_id, ev->psn.account_id, sizeof(g_reg.linked_id));
-            config_save();
+            if (!config_save()) log_event(LOG_ERR, "CONFIG", "PSN sign-in is temporary; settings could not be saved");
             hosts_sync(); /* its PIN pairings get their account back before the console list arrives */
             notify(APP_CHANGED_HOSTS);
             log_event(LOG_OK, "REG", "PSN account %s linked", ev->psn.online_id);
