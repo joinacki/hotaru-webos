@@ -63,16 +63,25 @@ static bool mkdir_p(const char *dir) {
     return mkdir(tmp, 0700) == 0 || errno == EEXIST;
 }
 
-static int open_private_dir(const char *dir) {
+static int open_private_dir(const char *dir, bool migrate_webos_mode) {
     if (!mkdir_p(dir)) return -1;
     int fd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return -1;
     struct stat st;
-    if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 0022) ||
-        fchmod(fd, 0700) != 0) {
+    if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 07000) ||
+        ((st.st_mode & 0022) && !(migrate_webos_mode && (st.st_mode & 0777) == 0777))) {
         close(fd);
         return -1;
     }
+    bool migrate = (st.st_mode & 0777) == 0777;
+    /* webOS may restore legacy 0777 directory modes on installation. Only
+     * tighten the app-owned default directory, via the pinned descriptor.
+     * Never follow links, change ownership, or trust an unsafe config file. */
+    if (fchmod(fd, 0700) != 0 || fstat(fd, &st) != 0 || st.st_uid != geteuid() || (st.st_mode & 07777) != 0700) {
+        close(fd);
+        return -1;
+    }
+    if (migrate) log_event(LOG_OK, "CONFIG", "Migrated webOS configuration directory to 0700");
     return fd;
 }
 
@@ -99,7 +108,12 @@ static void resolve_path(void) {
         return;
     }
     snprintf(g_path, sizeof(g_path), "%s/" FILE_NAME, g_dir);
-    g_dirfd = open_private_dir(g_dir);
+    bool migrate_webos_mode = false;
+#ifdef HOTARU_HAVE_NDL
+    /* Only the launcher HOME default, never an explicit override or /tmp. */
+    migrate_webos_mode = (!env || !*env) && home && *home;
+#endif
+    g_dirfd = open_private_dir(g_dir, migrate_webos_mode);
     if (g_dirfd < 0)
         log_event(LOG_ERR, "CONFIG", "Unsafe or unavailable configuration directory; persistence disabled");
 }
