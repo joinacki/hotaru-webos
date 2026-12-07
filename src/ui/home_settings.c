@@ -335,6 +335,12 @@ static void account_initials(char out[8], const char *name) {
     }
 }
 
+/* account i's picture in a round avatar of that side, its initials while there is none */
+static void account_avatar(lv_obj_t *circle, int i, lv_coord_t side) {
+    const config_psn_t *p = i >= 0 ? config_psn_at(i) : NULL;
+    ctl_avatar_set(circle, p ? art_avatar(p->account_id, side) : NULL);
+}
+
 static void account_caption(int i, char *out, size_t cap) {
     int n = app_psn_account_consoles(i);
     snprintf(out, cap, "%d console%s" BULLET "%s", n, n == 1 ? "" : "s",
@@ -350,6 +356,7 @@ static void account_summary_refresh(void) {
     char ini[8];
     account_initials(ini, i >= 0 ? name : "");
     lv_label_set_text(A.ini, ini);
+    account_avatar(A.avatar, i, ART_AVATAR_SUMMARY);
     lv_label_set_text(A.name, name);
     lv_label_set_text(A.state, i < 0                       ? "Sign in to find your consoles"
                                : app_psn_account_linked(i) ? "Signed in on this TV"
@@ -385,7 +392,7 @@ static void account_summary_refresh(void) {
 
 static void account_summary_build(void) {
     lv_obj_t *c = A.card = summary(SET_ACCOUNT, "PLAYSTATION NETWORK");
-    A.avatar = ctl_rect(c, 120, 120, LV_RADIUS_CIRCLE, 0, LV_OPA_COVER);
+    A.avatar = ctl_rect(c, ART_AVATAR_SUMMARY, ART_AVATAR_SUMMARY, LV_RADIUS_CIRCLE, 0, LV_OPA_COVER);
     ctl_grad(A.avatar, COL_PSN, COL_PSN_DEEP);
     lv_obj_set_pos(A.avatar, 0, 28);
     A.ini = ctl_label(A.avatar, FONT_HERO, COL_TEXT, "");
@@ -427,12 +434,13 @@ static void account_rows_build(void) {
         account_caption(i, cap, sizeof(cap));
         prow_t *r = add_row(SET_ACCOUNT, account_name(i), cap);
         r->kind = ROW_ACCOUNT;
-        lv_obj_t *av = ctl_rect(r->row, 56, 56, LV_RADIUS_CIRCLE, 0, LV_OPA_COVER);
+        lv_obj_t *av = ctl_rect(r->row, ART_AVATAR_ROW, ART_AVATAR_ROW, LV_RADIUS_CIRCLE, 0, LV_OPA_COVER);
         ctl_grad(av, COL_PSN, COL_PSN_DEEP);
         lv_obj_set_pos(av, 24, 18);
         char ini[8];
         account_initials(ini, account_name(i));
         lv_obj_center(ctl_label(av, FONT_CAPTION, COL_TEXT, ini));
+        account_avatar(av, i, ART_AVATAR_ROW);
         lv_obj_set_pos(lv_obj_get_child(r->row, 0), 100, 14);
         lv_obj_set_pos(lv_obj_get_child(r->row, 1), 100, 52);
     }
@@ -586,6 +594,7 @@ static void refresh_account(void) {
         if (av && lv_obj_get_child_cnt(av)) {
             account_initials(ini, account_name(i));
             lv_label_set_text(lv_obj_get_child(av, 0), ini);
+            account_avatar(av, i, ART_AVATAR_ROW);
         }
     }
     account_summary_refresh();

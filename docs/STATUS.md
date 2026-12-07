@@ -14,6 +14,8 @@ Evidence comes from three places:
   [pad-battery-observed.txt](pad-battery-observed.txt), [network-capabilities.txt](network-capabilities.txt),
   [wifi-stalls-observed.txt](wifi-stalls-observed.txt)
 - **Host**: `tests/host/run.sh` (the real modules on macOS, a fake controller, a simulated console)
+- **Lab**: `rplab/`, a headless libchiaki session on a Mac against a real console, for what the protocol and the
+  console do: [multi-controller-observed.txt](multi-controller-observed.txt)
 
 What still needs the TV is listed in [TV-CHECKS.md](TV-CHECKS.md).
 
@@ -28,6 +30,7 @@ What still needs the TV is listed in [TV-CHECKS.md](TV-CHECKS.md).
 | 60 fps with no socket drops or FEC failures; Smooth playback hides the Wi-Fi stalls | TV |
 | PSN sign-in (OAuth code from the phone), each account's console list, token refresh | TV + host |
 | Settings, consoles and the linked PSN accounts kept in `conf/hotaru.conf` | TV + host |
+| Each account's PSN avatar (the community `profile2`, which the Remote Play token may read), kept as `conf/avatar-<id>.png` | TV |
 | DualShock 4: grab, the button map, forwarding to the console, rumble | TV (probe + earlier builds) + host |
 | DualShock 4 battery on Home, the Controller panel and the stream menu (sysfs `power_supply`) | TV (probe) + host |
 | DualShock 3 on hid-sony: the Sixaxis layout normalised, the D-pad as buttons, the triggers as pressures, no rumble | TV (a tester's pass on an OLED C8: [TV-CHECKS](TV-CHECKS.md) 17) + host |
@@ -37,7 +40,8 @@ What still needs the TV is listed in [TV-CHECKS.md](TV-CHECKS.md).
 | PIN pairing | host: the libchiaki path is real but not yet run against a console |
 | HDR10 (`NDL_DirectVideoSetHDRInfo` with the VUI codes) | TV: a 1080p H.265 HDR stream plays and the call succeeds with the HDR10 defaults (no SEI in the first 120 frames); reading the SEI values is not yet seen on the TV, and the picture is not graded |
 | DualSense on webOS 6: the button map (the DualShock 4's); no rumble or touches reach the app | TV (probe) + host |
-| DualSense on webOS 11: the standard Linux layout, rumble and battery, touchpad on its own unread node | TV (probe, OLED48C55LA) + host |
+| DualSense on webOS 11: the standard Linux layout, rumble and battery, touchpad read from its own node | TV (probe, OLED48C55LA) + host |
+| One controller per session: the TV holds two pads at once, but the PS5 binds one pad to a Remote Play session | TV + lab: [multi-controller-observed.txt](multi-controller-observed.txt) |
 | Remote number keys, Magic Remote, launch parameters | wired for both possibilities; the probe decides |
 | Rest mode on disconnect (the Disconnect card's End and sleep) | TV: the console is in rest mode 6 s after the request; host |
 
@@ -60,12 +64,19 @@ such node (hid-generic): [pad-battery-observed.txt](pad-battery-observed.txt). A
 hid-playstation driver instead: the node reports the standard Linux layout (BTN_THUMBR without BTN_Z / BTN_C,
 triggers on `ABS_Z`/`ABS_RZ`, right stick on `ABS_RX`/`ABS_RY`), rumbles through `FF_RUMBLE` and publishes the
 pad's level at `ps-controller-battery-<mac>`, which Home shows; its touchpad (touches and click) is on a separate
-node the app does not read: [dualsense-map-linux-observed.txt](dualsense-map-linux-observed.txt). A DualShock 3 is
-the kernel hid-sony driver with its Sixaxis descriptor, a third layout: its own button order from 0x120, the D-pad as
-four buttons (no hat), the triggers as pressures on `ABS 0x30`/`0x31`, no force feedback (LG builds hid-sony without
-`CONFIG_SONY_FF`) and no touchpad, though its pressure axes carry `ABS_MT_*` names:
+node, "<name> Touchpad" with the same uniq, which the app opens and grabs next to the pad (touches go out in a PS5's
+1919 x 1079, rescaled to 942 rows for a PS4): [dualsense-map-linux-observed.txt](dualsense-map-linux-observed.txt). A
+DualShock 3 is the kernel hid-sony driver with its Sixaxis descriptor, a third layout: its own button order from 0x120,
+the D-pad as four buttons (no hat), the triggers as pressures on `ABS 0x30`/`0x31`, no force feedback (LG builds
+hid-sony without `CONFIG_SONY_FF`) and no touchpad, though its pressure axes carry `ABS_MT_*` names:
 [ds3-map-observed.txt](ds3-map-observed.txt). It is mapped from one probe log and a tester's pass with the PR #14
 build on an OLED55C8PLA (webOS 4.4.3) pressed every control, which read itself.
+
+**Two controllers.** A DualShock 4 and a DualSense connect to the TV at the same time, as two uhid nodes; the app
+grabs one. Two players over Remote Play are not possible: the protocol has four controller slots (an index in each
+button event, up to four states in the stick packet, a controller id when a pad connects), but a PS5 reads only
+the first pad, and none of the session's setup headers or launch spec values changes that (tried in the lab,
+against a working control): [multi-controller-observed.txt](multi-controller-observed.txt).
 
 **Network.** UDP unicast and broadcast, DNS, TCP, TLS 1.3 (OpenSSL linked statically) and listening sockets all work
 for a native app: [network-capabilities.txt](network-capabilities.txt). PSN's TLS needed the CA bundle path set for
@@ -110,7 +121,8 @@ statically: the binary needs no `libssl`, `libcrypto` or `libcurl` (the TV ships
 
 One `key=value` file, written atomically with mode 0600 (it holds the pairing keys and PSN tokens): on the TV
 `$HOME/conf/hotaru.conf`, where the jailer sets `HOME` to the app's install directory. Writing it works and it
-survives reboots; whether it survives an update over the same app id is one of the [TV checks](TV-CHECKS.md). If the
+survives reboots; whether it survives an update over the same app id is one of the [TV checks](TV-CHECKS.md). Each
+signed-in account's avatar is kept beside it as `avatar-<account id>.png` (0600), deleted on sign-out. If the
 directory is not writable the app falls back to `/tmp/hotaru`, which a reboot clears.
 
 ## Constraints

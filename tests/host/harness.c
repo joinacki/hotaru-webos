@@ -25,8 +25,11 @@
 #include "log.h"
 #include "media/feeder.h"
 #include "media/pacer.h"
+#include "net/avatar.h"
 #include "net/update.h"
 #include "platform/tv.h"
+#include "ui/art.h"
+#include "ui/controls.h"
 #include "ui/dialog.h"
 #include "ui/home.h"
 #include "ui/home_internal.h"
@@ -257,6 +260,15 @@ static lv_obj_t *find_visible_text(lv_obj_t *o, const char *txt) {
     if (lv_obj_check_type(o, &lv_label_class) && visible(o) && !strcmp(lv_label_get_text(o), txt)) return o;
     for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
         lv_obj_t *r = find_visible_text(lv_obj_get_child(o, (int32_t)i), txt);
+        if (r) return r;
+    }
+    return NULL;
+}
+/* a visible label that contains `txt`, for the ones that carry a value or a symbol beside it */
+static lv_obj_t *find_visible_part(lv_obj_t *o, const char *txt) {
+    if (lv_obj_check_type(o, &lv_label_class) && visible(o) && strstr(lv_label_get_text(o), txt)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t *r = find_visible_part(lv_obj_get_child(o, (int32_t)i), txt);
         if (r) return r;
     }
     return NULL;
@@ -630,6 +642,114 @@ static void test_pacer(void) {
     expect(p.restarts == before + 1, "a stall longer than the delay restarts the cadence");
 }
 
+static const unsigned char k_avatar_png[] = {
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+    0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x06, 0x00, 0x00, 0x00, 0x72, 0xb6, 0x0d, 0x24, 0x00, 0x00, 0x00, 0x12, 0x49,
+    0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0x84, 0x19, 0xa0, 0xf4, 0x7f, 0x00, 0x43, 0xce,
+    0x07, 0xf9, 0xfa, 0x81, 0x4a, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82
+}; /* a 2 x 2 PNG, red on top, blue below */
+
+/* the 2 x 2 PNG (its first n bytes) where the account's picture is kept, written as net/avatar.c
+ * writes one: a new file renamed over the old */
+static void put_avatar(const uint8_t id[8], size_t n) {
+    char path[600], tmp[620];
+    avatar_path(id, path, sizeof(path));
+    snprintf(tmp, sizeof(tmp), "%s.new", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return;
+    fwrite(k_avatar_png, 1, n, f);
+    fclose(f);
+    rename(tmp, path);
+}
+
+/* the avatar pictures ctl_avatar_set() put in round avatars under o, whether each one's initials (its
+ * other children) are hidden, and whether each is drawn as it is, its circle's size (not zoomed) */
+static int count_avatars(lv_obj_t *o, bool *initials_shown, bool *zoomed) {
+    int n = 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t *c = lv_obj_get_child(o, (int32_t)i);
+        if (lv_obj_check_type(c, &lv_img_class) && lv_obj_get_user_data(c) == CTL_AVATAR_TAG) {
+            n++;
+            for (uint32_t k = 0; k < lv_obj_get_child_cnt(o); k++) {
+                lv_obj_t *sib = lv_obj_get_child(o, (int32_t)k);
+                if (sib != c && !lv_obj_has_flag(sib, LV_OBJ_FLAG_HIDDEN)) *initials_shown = true;
+            }
+            const lv_img_dsc_t *d = lv_img_get_src(c);
+            if (lv_img_get_zoom(c) != LV_IMG_ZOOM_NONE || !d || d->header.w != (uint32_t)lv_obj_get_width(o) ||
+                d->header.h != (uint32_t)lv_obj_get_height(o))
+                *zoomed = true;
+        } else n += count_avatars(c, initials_shown, zoomed);
+    }
+    return n;
+}
+
+/* net/avatar.c keeps each account's picture next to hotaru.conf and moves its generation on when one
+ * arrives or goes; ui/art.c decodes a picture once for every round avatar: a kept picture shows
+ * without the network, a broken one leaves the initials, and signing out deletes it */
+static void test_avatar(void) {
+    const uint8_t kept[8] = { 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8 };
+    const uint8_t broken[8] = { 0xb1, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8 };
+    const uint8_t none[8] = { 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8 };
+    static const lv_coord_t sides[] = { ART_AVATAR_TILE, ART_AVATAR_TOPBAR, ART_AVATAR_ROW, ART_AVATAR_SUMMARY };
+    char path[600], want[600];
+    avatar_path(kept, path, sizeof(path));
+    snprintf(want, sizeof(want), "%s/avatar-a1a2a3a4a5a6a7a8.png", CONFIG_DIR);
+    expect(!strcmp(path, want), "an account's picture is kept next to hotaru.conf, named by its account id");
+    put_avatar(kept, sizeof(k_avatar_png));
+    put_avatar(broken, 20); /* cut short */
+    const lv_img_dsc_t *img = art_avatar(kept, ART_AVATAR_TILE);
+    const uint8_t *px = img ? img->data : NULL;
+    size_t low = img ? ((size_t)img->header.h - 1) * img->header.w * 4 : 0; /* the bottom-left pixel */
+    expect(img && px && img->header.w == ART_AVATAR_TILE && img->header.h == ART_AVATAR_TILE && px[2] == 0xff &&
+               px[0] == 0 && px[3] == 0xff && px[low] == 0xff && px[low + 2] == 0,
+           "a kept avatar shows without the network, scaled to its circle (LVGL's B, G, R, A: red on top, blue below)");
+    bool each = true;
+    for (size_t k = 0; k < sizeof(sides) / sizeof(sides[0]); k++) {
+        const lv_img_dsc_t *d = art_avatar(kept, sides[k]);
+        each = each && d && d->header.w == (uint32_t)sides[k] && d->header.h == (uint32_t)sides[k];
+    }
+    expect(each && art_avatar(kept, ART_AVATAR_TILE) == img && !art_avatar(kept, ART_AVATAR_TILE + 1),
+           "the picture is scaled once to each round avatar's side, and to no other");
+    expect(!art_avatar(broken, ART_AVATAR_TILE) && !art_avatar(none, ART_AVATAR_TILE),
+           "a broken or missing picture leaves the initials");
+
+    /* an arrival and a sign-out move the generation on: the UI decodes again only what changed */
+    unsigned gen = avatar_generation();
+    int at = config_psn_add_id(kept); /* signed in: its arrival is kept */
+    avatar_fetch(kept, "token");      /* without libcurl: the kept file arrives as a fetched one would */
+    bool arrived = avatar_poll();
+    expect(at >= 0 && arrived && avatar_generation() == gen + 1 && art_avatar(kept, ART_AVATAR_TILE) == img,
+           "an arriving avatar moves the generation on, and the same picture is not decoded again");
+    put_avatar(kept, sizeof(k_avatar_png)); /* a new picture */
+    avatar_fetch(kept, "token");
+    avatar_poll();
+    const lv_img_dsc_t *again = art_avatar(kept, ART_AVATAR_TILE);
+    expect(again && again != img && avatar_generation() == gen + 2, "a new picture for the account is decoded again");
+    config_psn_remove(at);
+    avatar_forget(kept);
+    expect(avatar_generation() == gen + 3 && !art_avatar(kept, ART_AVATAR_TILE) && access(path, F_OK) != 0,
+           "signing out deletes the account's picture and moves the generation on: the UI drops it");
+
+    /* a picture that arrives for an account signed out meanwhile is dropped with its file */
+    char late[600];
+    avatar_path(none, late, sizeof(late));
+    put_avatar(none, sizeof(k_avatar_png));
+    gen = avatar_generation();
+    avatar_fetch(none, "token");
+    expect(config_psn_find(none) < 0 && !avatar_poll() && access(late, F_OK) != 0 && avatar_generation() == gen,
+           "an avatar that arrives after its account signed out is dropped with its file, the UI left as it is");
+
+    /* the cache has no fixed size: more accounts than the app holds, one after another, all get a picture */
+    int got = 0;
+    for (int i = 0; i < 12; i++) {
+        uint8_t id[8] = { 0xd0, (uint8_t)i, 0, 0, 0, 0, 0, 0 };
+        put_avatar(id, sizeof(k_avatar_png));
+        if (art_avatar(id, ART_AVATAR_ROW)) got++;
+        avatar_forget(id);
+    }
+    expect(got == 12, "a signed-out account's picture makes room for the next one");
+}
+
 /* net/update.c: the latest release's tag (vMAJOR.MINOR) against the installed version (three numbers) */
 static void test_update_versions(void) {
     expect(update_newer("v0.3", "0.2.0") && update_newer("v1.0", "0.9.0") && update_newer("0.2.1", "0.2.0") &&
@@ -671,6 +791,7 @@ int main(int argc, char **argv) {
         test_tv_identity();
         test_host_identity();
         test_psn_account_id();
+        test_avatar();
         test_feeder();
         test_pacer();
         test_update_versions();
@@ -1528,6 +1649,30 @@ int main(int argc, char **argv) {
     expect(home_section() == HOME_SETTINGS && home_zone() == HOME_PANEL && home_index() == 2 && home_item() == 0 &&
                find_visible_text(lv_scr_act(), app_psn_account_name(0)) != NULL,
            "the PSN account panel opens on the first account row");
+
+    /* the account's picture arrives: its tiles, the top bar and its row here show it, initials hidden */
+    {
+        const uint8_t *aid = config_psn_at(0)->account_id;
+        char ap[600];
+        avatar_path(aid, ap, sizeof(ap));
+        bool shown_before = false, zoomed = false;
+        int before = count_avatars(lv_scr_act(), &shown_before, &zoomed);
+        put_avatar(aid, sizeof(k_avatar_png));
+        avatar_fetch(aid, "token"); /* without libcurl: the kept file arrives as a fetched one would */
+        pump(200);
+        bool initials_shown = false;
+        int pics = count_avatars(lv_scr_act(), &initials_shown, &zoomed);
+        bool row = false;
+        lv_obj_t *name = find_visible_text(lv_scr_act(), app_psn_account_name(0));
+        for (lv_obj_t *up = name; up && !row; up = lv_obj_get_parent(up)) {
+            bool dummy = false;
+            row = count_avatars(up, &dummy, &dummy) > 0 && up != lv_scr_act();
+        }
+        expect(before == 0 && pics >= 3 && !initials_shown && row,
+               "an arriving avatar replaces the initials on the account's tiles, the top bar and its Settings row");
+        expect(pics && !zoomed, "each round avatar shows a picture made at its size, drawn without zoom");
+        unlink(ap); /* the later steps run without it, as before */
+    }
     key(SDLK_RETURN);
     pump(200);
     expect(home_settings_menu_open() && find_visible_text(lv_scr_act(), "Refresh consoles") != NULL &&
@@ -1692,6 +1837,34 @@ int main(int argc, char **argv) {
     expect(rejoined >= 0 && !strcmp(app_host(rejoined)->addr, "192.168.1.77"),
            "signing in again rejoins the PIN pairing with its PSN device, one tile with two routes");
 
+    /* a lone entry that carries both routes (a hand-edited file lands like this, with no MAC to
+     * match on): pairing it again with a PIN keeps its PSN route, its uid and the route choice */
+    config_host_t combined;
+    memset(&combined, 0, sizeof(combined));
+    snprintf(combined.nickname, sizeof(combined.nickname), "Attic PS5");
+    snprintf(combined.addr, sizeof(combined.addr), "192.168.1.60");
+    combined.is_ps5 = true;
+    combined.via_psn = true;
+    combined.prefer_psn = true;
+    combined.psn_uid[0] = 0x5a;
+    memcpy(combined.psn_account_id, config_psn_at(0)->account_id, sizeof(combined.psn_account_id));
+    expect(config_host_add(&combined), "an entry with both routes and no MAC can be stored");
+    app_init(ui_app_changed);
+    int comb = -1, comb_entry = config_host_find(&combined);
+    for (int i = 0; i < app_host_count(); i++)
+        if (!strcmp(app_host(i)->addr, "192.168.1.60")) comb = i;
+    expect(comb >= 0 && app_host(comb)->psn && app_host(comb)->route == ROUTE_PSN,
+           "it shows as one console with both routes, over PSN as chosen");
+    app_reg_submit_pin("192.168.1.60", "12345678", true, 0);
+    pump(2600);
+    app_reg_cancel();
+    const config_host_t *after = config_host(comb_entry);
+    expect(comb_entry >= 0 && after && after->via_psn && after->prefer_psn && after->psn_uid[0] == 0x5a &&
+               app_host(comb)->psn && app_host(comb)->lan && app_host(comb)->route == ROUTE_PSN,
+           "pairing it again with a PIN keeps its PSN route, its uid and the chosen route");
+    if (comb_entry >= 0) config_host_remove(comb_entry);
+    app_init(ui_app_changed);
+
     /* a console the local network does not reach (".98" in the simulation) goes on over PSN in the
      * same connect, when it has a PSN route; the saved route stays the local network */
     app_reg_submit_pin("192.168.1.98", "12345678", false, acc_b);
@@ -1707,11 +1880,13 @@ int main(int argc, char **argv) {
     app_connect();
     bool lan_first = app_conn_state() == CONN_CONNECTING && session_active_host() &&
                      !strcmp(session_active_host()->addr, "192.168.1.98") && !app_conn_over_psn();
-    pump(1500);
+    for (int i = 0; i < 30 && !app_conn_fallback(); i++) pump(100); /* the fallback starts under 60% */
     expect(lan_first && app_conn_state() == CONN_CONNECTING && session_active_host() &&
                session_active_host()->via_psn && !session_active_host()->addr[0] && app_conn_fallback() &&
                home_connecting(),
            "no answer on the local network: the same connect goes on over PSN");
+    expect(find_visible_part(lv_scr_act(), "Local connection failed, trying over PSN") != NULL,
+           "... and the Connecting screen says the local attempt failed, not that the console is away");
     shot("home-connecting-fallback");
     pump(3300);
     expect(app_conn_state() == CONN_STREAMING && app_conn_over_psn() && app_host(ps4g)->route == ROUTE_LAN,
@@ -1735,6 +1910,8 @@ int main(int argc, char **argv) {
     expect(app_conn_state() == CONN_CONNECTING && app_conn_fallback() && app_conn_over_psn() && session_active_host() &&
                session_active_host()->via_psn,
            "an offline console with a PSN route connects over PSN at once");
+    expect(!app_conn_local_tried() && find_visible_part(lv_scr_act(), "Not on this network, trying over PSN") != NULL,
+           "... and the Connecting screen does not claim a local attempt failed");
     app_disconnect();
     pump(600);
 
