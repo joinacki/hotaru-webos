@@ -19,3 +19,5 @@ Before merging, test the candidate using [HARDWARE-ACCEPTANCE.md](docs/HARDWARE-
 ## Coverage and limitations
 
 Native OSV queries cover mapped commits and release-tag proxies with positive control, not all vulnerabilities. Trivy generic C/C++ SBOM recognition remains unproven; scan success does not mean secure. Ares directory modes, anonymous LS2 authorization, AIA trust recovery and complete licensing/source audit require further review. Keep those conditions visible in the acceptance record. No unsupported feature claims or changed root/TV permissions.
+
+The upstream avatar network/cache and image-decoding feature is held outside production pending separate review; host synthetic avatar tests do not imply TV support. The upstream development lab is not in the distributed IPK. No credential export command is enabled. See the reconciliation record in docs/M7-SECURITY.md.

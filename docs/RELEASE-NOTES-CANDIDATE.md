@@ -8,3 +8,5 @@ Independent installation alongside upstream Hotaru; separate app identity, confi
 - CI software acceptance and exact artifact provenance. Physical compatibility, latency and all controller effects still require LG C5 hardware acceptance.
 
 No stable compatibility promise. Bluetooth sniff-mode changes are not included. Native advisory coverage and license review are partial; the software checks do not prove absence of vulnerabilities. See the included hardware checklist. Source is the exact checkout identified in SOURCE.txt and CANDIDATE.json; upstream AGPL-3.0 with OpenSSL exception and third-party notices retained.
+
+Main reconciliation preserves upstream local re-pairing/PSN fallback improvements. The upstream avatar feature is intentionally disabled in production (account initials remain); the development lab is not shipped. The Enhanced multi-contact touchpad and private config paths take precedence over the upstream alternatives.

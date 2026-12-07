@@ -40,15 +40,15 @@ description = "The app in a window on this Mac"
 run = "sim/run.sh"
 
 [tasks.test]
-description = "Host tests (macOS): the whole UI offscreen, with a fake controller"
+description = "Host tests (Linux CI): the whole UI offscreen, with a fake controller"
 run = "tests/host/run.sh"
 
 [tasks.tv]
-description = "On the TV: key, install, launch [--probe], stop, running, log [-f], save, config [DIR]"
+description = "On the TV: key, install, launch [--probe], stop, running, log [-f], save"
 run = "scripts/tv.sh"
 
 [tasks.rplab]
-description = "Remote Play lab: a headless session to a real console, driven by rplab/rp (run it in the background)"
+description = "Upstream developer lab (not reviewed for Enhanced; use synthetic credentials only)"
 run = "rplab/run.sh"
 
 [tasks."rplab:build"]
