@@ -159,6 +159,34 @@ with tempfile.TemporaryDirectory() as tmp:
     assert mode(tv_target) == 0o600 and tv_target.read_bytes() == saved
     tv_invoke(tv_home, "save")
     tv_invoke(tv_home, "load")
+    saved = tv_target.read_bytes()
+    # Actual 0.3.54 recurrence: the directory is already 0700, but
+    # installation has restored the file to 0777. Keep the token bytes.
+    tv_target.chmod(0o777)
+    tv_invoke(tv_home, "load")
+    assert mode(tv_dir) == 0o700 and mode(tv_target) == 0o600
+    assert tv_target.read_bytes() == saved
+    tv_invoke(tv_home, "load")
+    # Both modes may be reset in the same update.
+    tv_dir.chmod(0o777)
+    tv_target.chmod(0o777)
+    tv_invoke(tv_home, "load")
+    assert mode(tv_dir) == 0o700 and mode(tv_target) == 0o600
+    assert tv_target.read_bytes() == saved
+    tv_target.chmod(0o777)
+    tv_invoke(tv_home, "reject", override=tv_dir)
+    invoke(tv_dir, "reject")
+    assert mode(tv_target) == 0o777 and tv_target.read_bytes() == saved
+    # A writable hardlink must never be repaired or loaded.
+    link = tv_home / "other-file"
+    os.link(tv_target, link)
+    tv_invoke(tv_home, "reject")
+    assert mode(link) == 0o777 and link.read_bytes() == saved
+    link.unlink()
+    tv_target.chmod(0o4777)
+    tv_invoke(tv_home, "reject")
+    assert mode(tv_target) == 0o4777
+    tv_target.chmod(0o600)
     tv_dir.chmod(0o777)
     tv_invoke(tv_home, "reject", override=tv_dir)
     assert mode(tv_dir) == 0o777
@@ -174,5 +202,5 @@ with tempfile.TemporaryDirectory() as tmp:
     (alias_home / "conf-enhanced").symlink_to(good, target_is_directory=True)
     tv_invoke(alias_home, "reject")
     assert mode(good) == 0o700 and victim.read_bytes() == b"untouched"
-    print("WEBOS_CONFIG_LEGACY_MODE_MIGRATION=PASS (owner-only, default HOME, restart, unsafe-file rejection)")
+    print("WEBOS_CONFIG_LEGACY_MODE_MIGRATION=PASS (directory and file, owner-only, default HOME, restart, unsafe-file rejection)")
     print("PRIVATE_CONFIG_AND_LOG=PASS (roundtrip, migration, links, FIFO, unsafe modes, redaction)")

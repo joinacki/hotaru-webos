@@ -34,6 +34,7 @@ static int g_psn_count;
 static char g_duid[CONFIG_DUID_LEN + 1];
 static char g_dir[512], g_path[600];
 static int g_dirfd = -1;
+static bool g_webos_mode_migration;
 #define CONFIG_MAX_BYTES (128 * 1024)
 
 config_t *config_get(void) { return &g_config; }
@@ -133,12 +134,25 @@ static void resolve_path(void) {
     migrate_webos_mode = (!env || !*env) && home && *home;
 #endif
     g_dirfd = open_private_dir(g_dir, migrate_webos_mode);
+    g_webos_mode_migration = g_dirfd >= 0 && migrate_webos_mode;
     if (g_dirfd < 0)
         log_event(LOG_ERR, "CONFIG", "Unsafe or unavailable configuration directory; persistence disabled");
 }
 
-static bool private_file(const struct stat *st) {
-    return S_ISREG(st->st_mode) && st->st_uid == geteuid() && st->st_nlink == 1 && !(st->st_mode & 0022);
+static bool owned_config_file(const struct stat *st) {
+    return S_ISREG(st->st_mode) && st->st_uid == geteuid() && st->st_nlink == 1 && !(st->st_mode & 07000);
+}
+
+static bool private_file(const struct stat *st) { return owned_config_file(st) && !(st->st_mode & 0022); }
+
+/* The LG installer has also reset an existing config file to exactly 0777.
+ * Only the TV default HOME, inside the verified 0700 directory, may repair
+ * that mode. Never read or overwrite a link, foreign file or other unsafe mode. */
+static bool can_migrate_file(const struct stat *st) {
+    if (!g_webos_mode_migration || !owned_config_file(st) || (st->st_mode & 07777) != 0777) return false;
+    struct stat dir;
+    return fstat(g_dirfd, &dir) == 0 && S_ISDIR(dir.st_mode) && dir.st_uid == geteuid() &&
+           (dir.st_mode & 07777) == 0700;
 }
 
 static bool destination_safe(void) {
@@ -443,7 +457,8 @@ bool config_load(void) {
         close(fd);
         return false;
     }
-    if (!private_file(&st) || st.st_size > CONFIG_MAX_BYTES) {
+    bool migrate = can_migrate_file(&st);
+    if ((!private_file(&st) && !migrate) || st.st_size > CONFIG_MAX_BYTES) {
         log_msg("config: file rejected mode=%04o uid=%u euid=%u links=%u", (unsigned)(st.st_mode & 07777),
                 (unsigned)st.st_uid, (unsigned)geteuid(), (unsigned)st.st_nlink);
         close(fd);
@@ -455,12 +470,12 @@ bool config_load(void) {
         close(fd);
         return false;
     }
-    if (fstat(fd, &st) != 0 || !private_file(&st) || (st.st_mode & 07777) != 0600 ||
-        st.st_size > CONFIG_MAX_BYTES) {
+    if (fstat(fd, &st) != 0 || !private_file(&st) || (st.st_mode & 07777) != 0600 || st.st_size > CONFIG_MAX_BYTES) {
         log_msg("config: file verification failed");
         close(fd);
         return false;
     }
+    if (migrate) log_event(LOG_OK, "CONFIG", "Migrated webOS configuration file to 0600");
     FILE *f = fdopen(fd, "r");
     if (!f) {
         close(fd);
