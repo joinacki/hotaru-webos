@@ -251,13 +251,21 @@ int main(void) {
     assert(trigger_address_valid("AA:BB:CC:DD:EE:FF"));
     puts("TRIGGER_REPORT_LAYOUT=PASS");
 
+    assert(dualsense_negotiate(true, false)); /* PS5 starts before pad */
+    assert(!dualsense_negotiate(false, false)); /* PS4 unchanged */
+    assert(!dualsense_negotiate(true, true)); /* attached legacy pad */
+    assert(!dualsense_ready()); /* negotiation alone must not send anything */
     named_refused = true;
     dualsense_attach("aa:bb:cc:dd:ee:ff");
+    assert(dualsense_negotiate(true, true)); /* verified candidate, reset pending */
+    assert(!dualsense_negotiate(false, true));
     unsigned old_epoch = dualsense_epoch();
     dualsense_effects(&fx, old_epoch);
     assert(!dualsense_ready());
     ticks(3);
     assert(dualsense_ready() && sends == 1 && resets == 1 && opens == 2 && anonymous_opens == 1);
+    assert(dualsense_negotiate(true, true));
+    puts("PS5_FEEDBACK_NEGOTIATION_HOTPLUG_POLICY=PASS");
     assert_reset();
     assert(dualsense_epoch() != old_epoch);
     dualsense_effects(&fx, old_epoch);

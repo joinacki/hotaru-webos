@@ -51,6 +51,13 @@ bool dualsense_haptics_active(void) { return g_haptic_on && g_haptic_live && !g_
 unsigned dualsense_epoch(void) { return (unsigned)SDL_AtomicGet(&g_epoch); }
 bool dualsense_ready(void) { return g_online && g_ready && !g_failed; }
 
+bool dualsense_negotiate(bool ps5, bool pad_online) {
+    /* PS5 fixes its feedback protocol at session startup. With no pad yet,
+     * reserve DualSense support for later hotplug; retain legacy negotiation
+     * for an already attached controller without a usable DualSense transport. */
+    return ps5 && (!pad_online || g_next[0] || (g_online && !g_failed));
+}
+
 void dualsense_haptics_enable(bool on) {
     on = on && dualsense_ready() && ls2_pcm_healthy() && !g_haptic_failed && !g_haptic_stop;
     if (on == g_haptic_on) return;

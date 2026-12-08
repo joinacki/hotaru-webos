@@ -11,6 +11,8 @@ void dualsense_reset(void);
 void dualsense_end_session(void); /* bounded flush when leaving a session */
 void dualsense_shutdown(void);
 bool dualsense_ready(void);
+/* Main-thread session negotiation; independent of the acknowledged local reset. */
+bool dualsense_negotiate(bool ps5, bool pad_online);
 unsigned dualsense_epoch(void);
 /* Main-thread user/session gate and libchiaki callback (bounded, thread-safe). */
 void dualsense_haptics_enable(bool on);

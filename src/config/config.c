@@ -64,12 +64,25 @@ static bool mkdir_p(const char *dir) {
 }
 
 static int open_private_dir(const char *dir, bool migrate_webos_mode) {
-    if (!mkdir_p(dir)) return -1;
+    if (!mkdir_p(dir)) {
+        log_msg("config: directory mkdir failed errno=%d", errno);
+        return -1;
+    }
     int fd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (fd < 0) return -1;
+    if (fd < 0) {
+        log_msg("config: directory open failed errno=%d", errno);
+        return -1;
+    }
     struct stat st;
-    if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 07000) ||
+    if (fstat(fd, &st) != 0) {
+        log_msg("config: directory stat failed errno=%d", errno);
+        close(fd);
+        return -1;
+    }
+    if (!S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 07000) ||
         ((st.st_mode & 0022) && !(migrate_webos_mode && (st.st_mode & 0777) == 0777))) {
+        log_msg("config: directory rejected mode=%04o uid=%u euid=%u migration=%u", (unsigned)(st.st_mode & 07777),
+                (unsigned)st.st_uid, (unsigned)geteuid(), (unsigned)migrate_webos_mode);
         close(fd);
         return -1;
     }
@@ -77,7 +90,13 @@ static int open_private_dir(const char *dir, bool migrate_webos_mode) {
     /* webOS may restore legacy 0777 directory modes on installation. Only
      * tighten the app-owned default directory, via the pinned descriptor.
      * Never follow links, change ownership, or trust an unsafe config file. */
-    if (fchmod(fd, 0700) != 0 || fstat(fd, &st) != 0 || st.st_uid != geteuid() || (st.st_mode & 07777) != 0700) {
+    if ((st.st_mode & 07777) != 0700 && fchmod(fd, 0700) != 0) {
+        log_msg("config: directory chmod failed errno=%d", errno);
+        close(fd);
+        return -1;
+    }
+    if (fstat(fd, &st) != 0 || st.st_uid != geteuid() || (st.st_mode & 07777) != 0700) {
+        log_msg("config: directory verification failed");
         close(fd);
         return -1;
     }
@@ -220,6 +239,7 @@ bool config_save(void) {
         if (fd >= 0 || errno != EEXIST) break;
     }
     if (fd < 0) {
+        log_msg("config: temporary file creation failed errno=%d", errno);
         log_event(LOG_ERR, "CONFIG", "Cannot create private configuration temporary file");
         return false;
     }
@@ -238,6 +258,7 @@ bool config_save(void) {
         return false;
     }
     if (fsync(g_dirfd) != 0) {
+        log_msg("config: directory sync failed errno=%d", errno);
         log_event(LOG_WARN, "CONFIG", "Configuration saved, directory sync failed");
         return false;
     }
@@ -413,13 +434,31 @@ bool config_load(void) {
     if (g_dirfd < 0) return false;
     int fd = openat(g_dirfd, FILE_NAME, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) {
-        log_msg("config: file unavailable, using defaults");
+        log_msg("config: file unavailable, using defaults errno=%d", errno);
         return false;
     }
     struct stat st;
-    if (fstat(fd, &st) != 0 || !private_file(&st) || st.st_size > CONFIG_MAX_BYTES || fchmod(fd, 0600) != 0) {
+    if (fstat(fd, &st) != 0) {
+        log_msg("config: file stat failed errno=%d", errno);
+        close(fd);
+        return false;
+    }
+    if (!private_file(&st) || st.st_size > CONFIG_MAX_BYTES) {
+        log_msg("config: file rejected mode=%04o uid=%u euid=%u links=%u", (unsigned)(st.st_mode & 07777),
+                (unsigned)st.st_uid, (unsigned)geteuid(), (unsigned)st.st_nlink);
         close(fd);
         log_event(LOG_ERR, "CONFIG", "Unsafe configuration file; not loaded");
+        return false;
+    }
+    if ((st.st_mode & 07777) != 0600 && fchmod(fd, 0600) != 0) {
+        log_msg("config: file chmod failed errno=%d", errno);
+        close(fd);
+        return false;
+    }
+    if (fstat(fd, &st) != 0 || !private_file(&st) || (st.st_mode & 07777) != 0600 ||
+        st.st_size > CONFIG_MAX_BYTES) {
+        log_msg("config: file verification failed");
+        close(fd);
         return false;
     }
     FILE *f = fdopen(fd, "r");

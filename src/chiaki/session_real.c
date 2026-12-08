@@ -55,6 +55,7 @@
 #include "../log.h"
 #include "../log_privacy.h"
 #include "../input/dualsense.h"
+#include "../input/input.h"
 #include "../media/feeder.h"
 #include "../media/ndl.h"
 #include "../media/pacer.h"
@@ -760,7 +761,10 @@ bool session_start(const config_host_t *host, const stream_settings_t *stream) {
     memset(&g_touch_wire, 0, sizeof(g_touch_wire));
     motion_fusion_reset(&g_motion_fusion);
     SDL_AtomicSet(&g_motion_recenter, 0);
-    bool enable_dualsense = host->is_ps5 && dualsense_ready();
+    bool pad_online = input_pad_state() == PAD_ONLINE;
+    bool enable_dualsense = dualsense_negotiate(host->is_ps5, pad_online);
+    log_msg("session: feedback negotiation dualsense=%u pad_online=%u transport_ready=%u", (unsigned)enable_dualsense,
+            (unsigned)pad_online, (unsigned)dualsense_ready());
     if (g_lock) SDL_LockMutex(g_lock);
     g_trigger_pending = g_led_pending = false;
     g_trigger_accept = enable_dualsense;
