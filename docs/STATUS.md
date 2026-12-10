@@ -1,4 +1,6 @@
-# Status
+# Status — historical upstream observations
+
+The observations below describe upstream Hotaru, not a feature-by-feature certification of Enhanced. For the Enhanced candidate and actual LG C5 acceptance use [HARDWARE-ACCEPTANCE.md](HARDWARE-ACCEPTANCE.md), [M7-SECURITY.md](M7-SECURITY.md), and PR #18. Upstream PSN avatars remain disabled in production Enhanced builds; the historical avatar and lab observations are not Enhanced release claims.
 
 What works, and where it was proven. The device: LG 50UP75003LF, webOS TV Lite 6.5.3, kernel 4.4.84 armv7l,
 4 cores, 1.3 GB RAM (~340 MB free while the app runs), on 5 GHz Wi-Fi. Two other TVs appear only where they were

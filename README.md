@@ -1,4 +1,14 @@
-[![CI](https://github.com/renjfk/hotaru-webos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/renjfk/hotaru-webos/actions/workflows/ci.yml)
+# Hotaru Enhanced — experimental fork
+
+This is an independently installable experimental fork of [renjfk/Hotaru](https://github.com/renjfk/hotaru-webos), retaining its original history, AGPL-3.0 license with OpenSSL exception and third-party notices. The upstream README follows below for attribution and historical context.
+
+**No stable fork release exists.** Use the `hotaru-enhanced-candidate` artifact from a successful fork CI run, with ID `com.joinacki.hotaru.enhanced` and name `Hotaru Enhanced`. Keep original Hotaru installed and close one client before streaming with the other. The candidate implements experimental Bluetooth DualSense adaptive triggers, native haptics, touchpad, motion and indicators; the full LG C5 hardware acceptance is still pending. Upstream feature/hardware claims below are historical, not certification of this fork.
+
+See [experimental installation](docs/EXPERIMENTAL.md) and the [combined hardware acceptance checklist](docs/HARDWARE-ACCEPTANCE.md).
+
+---
+
+[![CI](https://github.com/joinacki/hotaru-webos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joinacki/hotaru-webos/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Latest Release](https://img.shields.io/github/v/release/renjfk/hotaru-webos)](https://github.com/renjfk/hotaru-webos/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/renjfk/hotaru-webos/total)](https://github.com/renjfk/hotaru-webos/releases)
@@ -102,11 +112,11 @@ What is proven on the TV and what only in the tests is tracked in [docs/STATUS.m
 
 ### Quick Start
 
-1. Download `com.renjfk.hotaru_<version>_arm.ipk` from the
-   [latest release](https://github.com/renjfk/hotaru-webos/releases/latest)
+1. Download `com.joinacki.hotaru.enhanced_<version>_arm.ipk` from the successful experimental CI run
+   described in [experimental installation and acceptance](docs/EXPERIMENTAL.md). No fork release yet.
 2. Install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or from this repository:
    `scripts/tv.sh key <passphrase>` once, then `scripts/tv.sh install <file.ipk>`
-3. Open **Hotaru** on the TV, choose **Add a console** and follow it: the console's PIN from
+3. Open **Hotaru Enhanced** on the TV, choose **Add a console** and follow it: the console's PIN from
    Settings > System > Remote Play > Link Device, or sign in to PSN with your phone
 4. Pick the console and **Start Remote Play**
 
@@ -115,13 +125,14 @@ troubleshooting.
 
 ### Building from Source
 
-On macOS with Apple silicon (the webOS toolchain build used here is for it):
+On Linux ARM64 (the CI build host), or macOS with Apple silicon using the optional local SDK support. On Ubuntu ARM64 install `build-essential cmake pkg-config python3-venv perl rsync curl bzip2 unzip jq libdigest-sha-perl` first:
 
 ```bash
-git clone --recursive https://github.com/renjfk/hotaru-webos.git && cd hotaru-webos
-scripts/webos-sdk.sh                 # webosbrew's toolchain and ares-cli-rs into ~/webos-sdk
+git clone --recursive https://github.com/joinacki/hotaru-webos.git && cd hotaru-webos
+# For development, check out the reviewed candidate branch/commit before building.
+scripts/webos-sdk.sh                 # checksum-pinned webosbrew toolchain and ares-cli-rs into ~/webos-sdk
 scripts/chiaki-lib-build-webos.sh    # libchiaki and its static dependencies (once)
-./build.sh                           # dist/com.renjfk.hotaru_<version>_arm.ipk
+./build.sh                           # dist/com.joinacki.hotaru.enhanced_<version>_arm.ipk
 ```
 
 Without the libchiaki step the app builds with a simulated session backend, which is handy for UI work.
@@ -212,3 +223,9 @@ This project is licensed under the [GNU Affero General Public License v3.0](LICE
 link OpenSSL, the same terms as chiaki-ng, whose libchiaki it links. Every release is built from its tag in this
 repository, which is where its source is. The components it bundles and their licenses are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+### Existing webOS SDK installations
+
+M6 verifies SDK and ares release archive SHA256 before extraction and records a local installed-tree receipt. Existing unverified SDK directories are deliberately not adopted or deleted. To keep an older installation, set `WEBOS_SDK` to a new directory, e.g. `export WEBOS_SDK="$HOME/webos-sdk-hotaru-m6"`, then run `scripts/webos-sdk.sh` and build using the same environment. `TOOLCHAIN_DIR` / `ARES_BIN` overrides must point to receipt-verified trees. A receipt is a local consistency record, not a signed attestation.
+
+The native code generator now requires CPython 3.12 (`python3.12` on PATH, e.g. `brew install python@3.12` on Apple silicon). Only SHA256-pinned Linux ARM64 or macOS universal2 wheels are accepted. CI uses independent cache-free ARM builds for reproducibility measurement; macOS execution remains unverified.

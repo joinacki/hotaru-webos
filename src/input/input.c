@@ -3,6 +3,7 @@
 
 #include "../log.h"
 #include "input_internal.h"
+#include "dualsense.h"
 
 input_ctx_t g_in;
 
@@ -19,7 +20,12 @@ void input_init(lv_group_t *group, const input_hooks_t *hooks) {
     log_msg("indev ready");
 }
 
-void input_tick(void) { gamepad_tick(); }
+void input_tick(void) {
+    gamepad_tick();
+    dualsense_tick();
+}
+
+void input_shutdown(void) { gamepad_shutdown(); }
 
 #define TEXT_ECHO_MS 150 /* a digit's text event follows its key event within this */
 
@@ -69,6 +75,7 @@ const char *input_pad_title(void) {
     }
 }
 bool input_pad_battery(int *pct) { return gamepad_battery(pct); }
+bool input_pad_battery_info(pad_battery_t *battery) { return gamepad_battery_info(battery); }
 
 void input_set_streaming(bool on) {
     if (g_in.streaming == on) return;
@@ -84,6 +91,7 @@ bool input_streaming(void) { return g_in.streaming; }
 void input_rumble(uint8_t left, uint8_t right) { gamepad_rumble(left, right); }
 bool input_pad_rumbles(void) { return gamepad_can_rumble(); }
 bool input_pad_touches(void) { return gamepad_can_touch(); }
+bool input_pad_motion(void) { return gamepad_can_motion(); }
 
 #ifdef HOTARU_SIM
 void input_sim_wheel(float wheel_y) { scroll_tick(0.0f, wheel_y, 0.06f); }

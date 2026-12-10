@@ -6,27 +6,17 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
-  actions: write
 
 jobs:
-  dispatch:
-    name: Dispatch
-    runs-on: ubuntu-latest
+  guidance:
+    name: Prerelease command retired
+    runs-on: ubuntu-24.04
     if: >-
       github.event.issue.pull_request &&
-      startsWith(github.event.comment.body, '/') &&
+      startsWith(github.event.comment.body, '/prerelease') &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
-
     steps:
-      - name: Dispatch /prerelease
-        if: startsWith(github.event.comment.body, '/prerelease')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.issue.number }}
-          COMMENT_ID: ${{ github.event.comment.id }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      - name: Use read-only CI instead
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID/reactions" -f content='rocket' --silent
-          gh workflow run prerelease.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
-            -f pr_number="$PR_NUMBER" -f comment_id="$COMMENT_ID"
+          echo "Automatic prerelease publication is disabled. Download the verified CI installation candidate."
+          echo "No actions write access, PR checkout, tag or release." >> "$GITHUB_STEP_SUMMARY"

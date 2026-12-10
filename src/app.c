@@ -14,6 +14,7 @@
 #include "chiaki/session.h"
 #include "config/config.h"
 #include "input/input.h"
+#include "input/dualsense.h"
 #include "log.h"
 #include "net/avatar.h"
 #include "net/update.h"
@@ -415,10 +416,15 @@ void app_init(app_listener_t listener) {
      * hour), so the kept pictures show and sign-in or Refresh consoles fetch a new one */
 }
 bool app_running(void) { return g_running; }
+static void stop_session(void) {
+    dualsense_end_session();
+    session_stop();
+}
+
 void app_quit(void) {
     save_pending();
     disc_set(false);
-    session_stop(); /* release the session thread before the logger closes */
+    stop_session(); /* release the session thread before the logger closes */
     session_reg_stop();
     g_running = false;
 }
@@ -598,7 +604,7 @@ static void wake_tick(void) {
 }
 
 static void conn_close(void) {
-    session_stop();
+    stop_session();
     input_rumble(0, 0); /* stop the motor if it was running */
     g_login_pin = false;
     set_conn(CONN_IDLE);
@@ -644,7 +650,7 @@ void app_restart_stream(void) {
     const stream_settings_t *s = &config_get()->stream;
     log_event(LOG_INFO, "STREAM", "Restarting the stream for the new video settings (%dp%d, %d.%d Mbps)", s->height,
               s->fps, s->bitrate_kbps / 1000, (s->bitrate_kbps % 1000) / 100);
-    session_stop();
+    stop_session();
     input_rumble(0, 0);
     g_login_pin = false;
     if (app_host(g_conn_host)) g_selected = g_conn_host;
@@ -881,7 +887,7 @@ static void reg_event(const session_reg_event_t *ev) {
             g_reg.account = k;
             memcpy(g_reg.account_id, ev->psn.account_id, sizeof(g_reg.account_id));
             memcpy(g_reg.linked_id, ev->psn.account_id, sizeof(g_reg.linked_id));
-            config_save();
+            if (!config_save()) log_event(LOG_ERR, "CONFIG", "PSN sign-in is temporary; settings could not be saved");
             hosts_sync(); /* its PIN pairings get their account back before the console list arrives */
             notify(APP_CHANGED_HOSTS);
             log_event(LOG_OK, "REG", "PSN account %s linked", ev->psn.online_id);
@@ -1134,12 +1140,21 @@ static void session_ev(const session_event_t *ev) {
             notify(APP_CHANGED_PIN);
             break;
         case SESSION_EV_RUMBLE:
-            if (config_get()->input.rumble) input_rumble(ev->rumble_left, ev->rumble_right);
+            if (config_get()->input.rumble && !dualsense_haptics_active()) {
+                log_probe("rumble: legacy event");
+                input_rumble(ev->rumble_left, ev->rumble_right);
+            }
+            break;
+        case SESSION_EV_INDICATORS:
+            if (g_conn == CONN_STREAMING) dualsense_indicators(&ev->indicators, ev->pad_epoch);
+            break;
+        case SESSION_EV_TRIGGER:
+            if (g_conn == CONN_STREAMING) dualsense_effects(&ev->triggers, ev->pad_epoch);
             break;
         case SESSION_EV_QUIT:
             if (g_conn == CONN_CONNECTING && g_restart_tries > 1) {
                 /* a restart the console refused (usually: the old session is still in use) */
-                session_stop();
+                stop_session();
                 g_restart_tries--;
                 log_event(LOG_INFO, "NET", "Console not ready yet%s%s, retrying (%d left)", ev->reason[0] ? ": " : "",
                           ev->reason, g_restart_tries);
@@ -1148,11 +1163,11 @@ static void session_ev(const session_event_t *ev) {
             }
             g_restart_tries = 0;
             if (g_conn == CONN_CONNECTING && ev->unreachable) {
-                session_stop();
+                stop_session();
                 if (fall_back_to_psn("did not start a session on the local network")) break;
             }
             if (g_conn != CONN_IDLE) {
-                session_stop(); /* the console ended it (or an error): release the backend */
+                stop_session(); /* the console ended it (or an error): release the backend */
                 input_rumble(0, 0);
                 g_login_pin = false;
                 conn_fail(g_conn == CONN_CONNECTING ? "Could not connect" : "The stream ended",
@@ -1181,6 +1196,12 @@ void app_tick(void) {
 
     /* while streaming (and the menu is not up), forward the pad to the console (~120 Hz) */
     bool fwd = g_conn == CONN_STREAMING && input_streaming();
+    dualsense_haptics_enable(fwd && config_get()->input.rumble);
+    dualsense_indicators_enable(g_conn == CONN_STREAMING && config_get()->input.indicators);
+    static bool coils_active;
+    bool active = dualsense_haptics_active();
+    if (active && !coils_active) input_rumble(0, 0);
+    coils_active = active;
     if (!fwd && g_pad_fwd && g_conn == CONN_STREAMING) {
         session_pad_t idle = { 0 }; /* the menu opened: nothing stays held on the console */
         session_set_pad(&idle);
@@ -1191,8 +1212,8 @@ void app_tick(void) {
         if ((Sint32)(now - g_pad_next) >= 8) {
             g_pad_next = now;
             input_pad_t ip;
+            session_pad_t sp = { 0 };
             if (input_pad_get(&ip)) {
-                session_pad_t sp = { 0 };
                 sp.buttons = ip.buttons; /* input and session share the canonical bits */
                 sp.l2 = ip.l2;
                 sp.r2 = ip.r2;
@@ -1200,17 +1221,16 @@ void app_tick(void) {
                 sp.left_y = ip.left_y;
                 sp.right_x = ip.right_x;
                 sp.right_y = ip.right_y;
+                if (config_get()->input.motion) sp.motion = ip.motion;
                 if (config_get()->input.touchpad) { /* the click is a button: it always goes */
                     sp.touch_down = ip.touch_down;
                     sp.touch_x = ip.touch_x;
                     sp.touch_y = ip.touch_y;
-                    /* every touch arrives in a PS5's 1919 x 1079; a PS4 takes 1920 x 942 (chiaki-ng
-                     * gui/src/streamsession.cpp), whichever pad it came from */
-                    const app_host_t *ch = app_host(g_conn_host);
-                    if (ch && !ch->ps5) sp.touch_y = (uint16_t)(ip.touch_y * 942u / 1079u);
+                    memcpy(sp.touches, ip.touches, sizeof(sp.touches));
+                    sp.touch_normalized = ip.touch_normalized;
                 }
-                session_set_pad(&sp);
             }
+            session_set_pad(&sp); /* no attached pad: explicitly release all remote input */
         }
     }
 }

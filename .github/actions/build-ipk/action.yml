@@ -1,13 +1,17 @@
 name: Build the webOS package
 description: >-
   Install the webOS SDK, cross-build libchiaki and the app, and package the .ipk with its
-  checksum. Runs on a macOS arm64 runner (the toolchain build scripts/webos-sdk.sh installs).
+  checksum. Runs on a Linux ARM64 runner (macOS ARM64 remains supported locally).
   Expects a checkout with the chiaki-ng submodule.
 
 inputs:
   version:
     description: The app version, three numbers (written into appinfo.json for this build)
     required: true
+  clean-build:
+    description: Disable all SDK and native staging caches for independent clean acceptance
+    required: false
+    default: 'false'
 
 outputs:
   ipk:
@@ -20,11 +24,26 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Establish deterministic build environment
+      shell: bash
+      run: |
+        echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
+        echo "TZ=UTC" >> "$GITHUB_ENV"
+        echo "LC_ALL=C" >> "$GITHUB_ENV"
+
+    - name: Install Linux build prerequisites
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential cmake pkg-config python3-venv perl rsync curl bzip2 unzip jq libdigest-sha-perl
+
     - name: Cache the webOS SDK
-      uses: actions/cache@v4
+      if: inputs.clean-build != 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: ~/webos-sdk
-        key: webos-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/webos-sdk.sh') }}
+        key: webos-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/webos-sdk.sh', 'scripts/sdk_lock.py', 'sdk-lock.json') }}
 
     - name: Install the webOS SDK
       shell: bash
@@ -39,18 +58,23 @@ runs:
         echo "sha=$(git rev-parse HEAD:chiaki-ng)" >> "$GITHUB_OUTPUT"
 
     - name: Cache libchiaki
+      if: inputs.clean-build != 'true'
       id: libchiaki
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: out/chiaki-lib-staging
-        key: libchiaki-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh') }}
+        key: libchiaki-${{ runner.os }}-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh', 'scripts/webos-sdk.sh', 'scripts/native_dependencies.py', 'native-dependencies.lock.json', 'patches/json-c/*.patch', 'sdk-lock.json', 'scripts/sdk_lock.py', 'host-python-requirements.txt', 'scripts/host_python_lock.py', 'scripts/reproducible_archives.py', 'scripts/harden_chiaki_tls.py') }}
 
     - name: Build libchiaki and its static dependencies
       if: steps.libchiaki.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        command -v pkg-config >/dev/null || brew install pkg-config
+        command -v pkg-config >/dev/null
         scripts/chiaki-lib-build-webos.sh
+
+    - name: Verify native staging receipt (including cache hits)
+      shell: bash
+      run: python3 scripts/native_dependencies.py check-stage
 
     - name: Set the version
       shell: bash
@@ -67,9 +91,12 @@ runs:
         VERSION: ${{ inputs.version }}
       run: |
         ./build.sh
-        ipk="dist/com.renjfk.hotaru_${VERSION}_arm.ipk"
+        appid=$(jq -er .id appinfo.json)
+        test "$appid" = com.joinacki.hotaru.enhanced
+        ipk="dist/${appid}_${VERSION}_arm.ipk"
         test -f "$ipk"
         (cd dist && shasum -a 256 "$(basename "$ipk")" > "$(basename "$ipk").sha256")
+        python3 scripts/native_dependencies.py sbom "$ipk"
         echo "ipk=$ipk" >> "$GITHUB_OUTPUT"
 
     # repo.webosbrew.org serves these: Dev Manager and the Homebrew Channel read the manifest a

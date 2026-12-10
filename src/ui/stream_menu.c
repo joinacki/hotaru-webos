@@ -103,12 +103,13 @@ static void values_refresh(void) {
     for (int i = 0; i < C__N; i++) lv_label_set_text(g.vals[i], card_value(i));
     chips_refresh();
     /* the pad's battery, beside its art on the Controller card (a DualSense on webOS 6 reports none) */
-    int pct = 0;
-    if (input_pad_battery(&pct)) {
+    pad_battery_t battery;
+    if (input_pad_battery_info(&battery)) {
+        int pct = battery.percent;
         uint32_t col = pct <= BATT_CRIT ? COL_ERR : pct <= BATT_LOW ? COL_WARN : COL_OK;
         lv_obj_set_style_bg_color(g.batt_fill, C(col), 0);
         lv_obj_set_width(g.batt_fill, BATT_W * pct / 100);
-        lv_label_set_text_fmt(g.batt_pct, "%d%%", pct);
+        lv_label_set_text_fmt(g.batt_pct, "%d%%%s", pct, pad_battery_suffix(battery.status));
         lv_obj_clear_flag(g.batt, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(g.batt, LV_OBJ_FLAG_HIDDEN);

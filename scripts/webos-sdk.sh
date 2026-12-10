@@ -1,33 +1,43 @@
 #!/usr/bin/env bash
-# scripts/webos-sdk.sh - install what ./build.sh needs into ~/webos-sdk (macOS on Apple silicon):
-# webosbrew's native toolchain (cross gcc, sysroot with SDL2 and NDL DirectMedia) and ares-cli-rs
-# (ares-package makes the .ipk). Skips what is already there. The release workflow runs it too.
-#
-#   scripts/webos-sdk.sh
-#
-# Env: WEBOS_SDK (default ~/webos-sdk).
+# Install only checksum-verified SDK inputs; never silently adopt an unverified existing tree.
 set -euo pipefail
 
-TOOLCHAIN_TAG="webos-d7ed7ee.6"
-TOOLCHAIN_ASSET="arm-webos-linux-gnueabi_sdk-buildroot_darwin-arm64.tar.bz2"
-ARES_TAG="v0.7.0"
-ARES_NAME="ares-cli-rs-$ARES_TAG-macos-aarch64"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SDK="${WEBOS_SDK:-$HOME/webos-sdk}"
+HOST_PYTHON="$(command -v python3)"
+LOCK_TOOL="$ROOT/scripts/sdk_lock.py"
+SDK_DIR="$SDK/arm-webos-linux-gnueabi_sdk-buildroot"
+ARES_ASSET="$("$HOST_PYTHON" "$LOCK_TOOL" value ares name)"
+ARES_DIR="$SDK/bin/${ARES_ASSET%.tar.gz}"
 
-[ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ] || { echo "error: the toolchain build used here is for macOS arm64" >&2; exit 1; }
 mkdir -p "$SDK/bin"
+archive=""
+trap 'if [ -n "$archive" ]; then rm -f "$archive"; fi' EXIT
 
-if [ ! -f "$SDK/arm-webos-linux-gnueabi_sdk-buildroot/environment-setup" ]; then
-    echo "== toolchain $TOOLCHAIN_TAG"
-    curl -fL --retry 3 "https://github.com/webosbrew/native-toolchain/releases/download/$TOOLCHAIN_TAG/$TOOLCHAIN_ASSET" |
-        tar xj -C "$SDK"
-    (cd "$SDK/arm-webos-linux-gnueabi_sdk-buildroot" && ./relocate-sdk.sh)
-fi
+install_component() {
+    local kind="$1" dir="$2" dest="$3"
+    if [ -e "$dir" ] || [ -L "$dir" ]; then
+        "$HOST_PYTHON" "$LOCK_TOOL" check "$kind" "$dir"
+        return
+    fi
+    archive="$(mktemp)"
+    curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
+        -o "$archive" "$("$HOST_PYTHON" "$LOCK_TOOL" value "$kind" url)"
+    "$HOST_PYTHON" "$LOCK_TOOL" verify-archive "$kind" "$archive"
+    if [ "$kind" = sdk ]; then
+        tar xjf "$archive" -C "$dest"
+        (cd "$dir" && ./relocate-sdk.sh)
+    else
+        tar xzf "$archive" -C "$dest"
+    fi
+    "$HOST_PYTHON" "$LOCK_TOOL" record "$kind" "$dir" "$archive"
+    "$HOST_PYTHON" "$LOCK_TOOL" check "$kind" "$dir"
+    rm -f "$archive"
+    archive=""
+}
 
-if [ ! -x "$SDK/bin/$ARES_NAME/ares-package" ]; then
-    echo "== ares-cli-rs $ARES_TAG"
-    curl -fL --retry 3 "https://github.com/webosbrew/ares-cli-rs/releases/download/$ARES_TAG/$ARES_NAME.tar.gz" |
-        tar xz -C "$SDK/bin"
-fi
-
+install_component sdk "$SDK_DIR" "$SDK"
+install_component ares "$ARES_DIR" "$SDK/bin"
+"$SDK_DIR/bin/arm-webos-linux-gnueabi-gcc" --version
+"$ARES_DIR/ares-package" --help >/dev/null
 echo "webOS SDK ready in $SDK"

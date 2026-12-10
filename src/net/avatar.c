@@ -1,3 +1,7 @@
+/* Enhanced release: upstream avatar network/cache processing is held out of
+ * production until its credential URL and private-file boundaries are reviewed.
+ * Retain upstream source and its synthetic host UI regression. */
+#if defined(HOTARU_TEST_EVDEV_FIFO) && !defined(HOTARU_HAVE_LIBCHIAKI)
 /* net/avatar.c - the PSN accounts' avatar pictures, fetched and kept (see avatar.h). */
 #include "avatar.h"
 
@@ -277,4 +281,19 @@ void avatar_fetch(const uint8_t account_id[8], const char *access_token) {
     SDL_UnlockMutex(g_lock);
 }
 
+#endif
+
+#else
+#include "avatar.h"
+void avatar_fetch(const uint8_t account_id[8], const char *access_token) {
+    (void)account_id;
+    (void)access_token;
+}
+bool avatar_poll(void) { return false; }
+void avatar_forget(const uint8_t account_id[8]) { (void)account_id; }
+void avatar_path(const uint8_t account_id[8], char *out, size_t cap) {
+    (void)account_id;
+    if (out && cap) out[0] = '\0';
+}
+unsigned avatar_generation(void) { return 0; }
 #endif

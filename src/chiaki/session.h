@@ -45,22 +45,30 @@
 #include <stdint.h>
 
 #include "../config/config.h"
+#include "../input/trigger_report.h"
+#include "../input/touchpad.h"
+#include "../input/motion_sensor.h"
 
 /* an OAuth authorization code (or the redirect URL around it) is long: chiaki-ng keeps no limit either */
 #define SESSION_PSN_CODE_MAX 1024
 
 typedef enum {
-    SESSION_EV_PROGRESS,  /* connecting, progress 0..100 */
-    SESSION_EV_CONNECTED, /* CHIAKI_EVENT_CONNECTED: stream is up */
-    SESSION_EV_LOGIN_PIN, /* CHIAKI_EVENT_LOGIN_PIN_REQUEST: ask the user, then session_set_login_pin() */
-    SESSION_EV_RUMBLE,    /* CHIAKI_EVENT_RUMBLE: forward to the pad (evdev FF_RUMBLE works on this TV) */
-    SESSION_EV_QUIT,      /* CHIAKI_EVENT_QUIT: session over, see reason */
+    SESSION_EV_PROGRESS,   /* connecting, progress 0..100 */
+    SESSION_EV_CONNECTED,  /* CHIAKI_EVENT_CONNECTED: stream is up */
+    SESSION_EV_LOGIN_PIN,  /* CHIAKI_EVENT_LOGIN_PIN_REQUEST: ask the user, then session_set_login_pin() */
+    SESSION_EV_RUMBLE,     /* CHIAKI_EVENT_RUMBLE: forward to the pad (evdev FF_RUMBLE works on this TV) */
+    SESSION_EV_INDICATORS, /* latest RGB and player light state */
+    SESSION_EV_TRIGGER,    /* latest complete L2/R2 state, fenced by pad epoch */
+    SESSION_EV_QUIT,       /* CHIAKI_EVENT_QUIT: session over, see reason */
 } session_event_type_t;
 
 typedef struct {
     session_event_type_t type;
     int progress;
     uint8_t rumble_left, rumble_right;
+    trigger_effects_t triggers;
+    indicator_state_t indicators;
+    unsigned pad_epoch;
     char reason[128];
     bool unreachable; /* QUIT of a local-network session that did not start a session on this network
                        * (no answer, or the console answered and refused): it may be elsewhere, so
@@ -92,7 +100,10 @@ typedef struct {
     uint8_t l2, r2;   /* 0..255 (ABS_RX/ABS_RY on this TV) */
     int16_t left_x, left_y, right_x, right_y;
     bool touch_down;
-    uint16_t touch_x, touch_y; /* DS4 touchpad, ABS_MT_POSITION_X/Y */
+    uint16_t touch_x, touch_y; /* first active contact, retained for diagnostics */
+    touch_contact_t touches[TOUCH_CONTACTS];
+    bool touch_normalized;
+    motion_batch_t motion;
 } session_pad_t;
 
 bool session_available(void); /* true when the real libchiaki backend is linked */

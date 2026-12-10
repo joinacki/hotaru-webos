@@ -1,4 +1,6 @@
-# AGENTS.md - Hotaru
+# AGENTS.md - Hotaru Enhanced
+
+**Fork-specific rules (override historical upstream notes below):** preserve `com.joinacki.hotaru.enhanced`, executable `hotaru-enhanced`, `$HOME/conf-enhanced/hotaru-enhanced.conf`, separate upstream installation and `/tmp/hotaru-enhanced.log`. CI uses Linux only; LG C5 is the hardware acceptance device. See `RELEASE_PROCESS.md` and `docs/HARDWARE-ACCEPTANCE.md`. The upstream avatar feature is disabled outside synthetic host tests pending security review. Do not fetch PSN avatars or export real credential files through the upstream lab. The lab is retained as source, not shipped or hardware-validated.
 
 Guidelines for AI agents working in this repository. Keep this file concise - only document constraints and rules
 an agent would get wrong without being told. Implementation details belong in code comments, not here. What works

@@ -17,6 +17,9 @@ struct input_event {
 };
 struct input_absinfo { int32_t value, minimum, maximum, fuzz, flat, resolution; };
 struct input_id { uint16_t bustype, vendor, product, version; };
+#define EV_SYN             0x00
+#define SYN_REPORT         0x00
+#define SYN_DROPPED        0x03
 #define EV_KEY             0x01
 #define EV_ABS             0x03
 #define ABS_X              0x00
@@ -33,11 +36,9 @@ struct input_id { uint16_t bustype, vendor, product, version; };
 #define BTN_C              0x132
 #define BTN_Z              0x135
 #define BTN_THUMBR         0x13e
-#define BTN_LEFT           0x110
-#define ABS_MT_SLOT        0x2f
-#define EVIOCGUNIQ(len)    0x2100
 #define EVIOCGBIT(ev, len) (0x1000 + (ev))
-#define EVIOCGNAME(len)    0x2000
+#define EVIOCGNAME(len)    (0x2000 + (len))
+#define EVIOCGKEY(len)     (0x7000 + (len))
 #define EVIOCGRAB          0x3000
 #define EVIOCGABS(abs)     (0x4000 + (abs))
 #define ABS_Z              0x02
@@ -87,46 +88,15 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
         return -1;
     }
     const char *layout = getenv("SHIM_PAD_LAYOUT");
-    /* SHIM_TOUCH_NODE names the FIFO that plays webOS 11's DualSense touchpad node: "<pad name>
-     * Touchpad", BTN_LEFT and ABS_MT_* (1920 x 1080), no gamepad buttons */
-    const char *touch_node = getenv("SHIM_TOUCH_NODE");
-    struct stat st_touch;
-    bool touch =
-        touch_node && stat(touch_node, &st_touch) == 0 && st_touch.st_ino == st.st_ino && st_touch.st_dev == st.st_dev;
-    if (req == 0x2100) { /* EVIOCGUNIQ: one controller, one Bluetooth address on all its nodes; */
-        static const char uniq[] = "02:aa:bb:cc:dd:ee"; /* SHIM_TOUCH_UNIQ makes the touchpad another pad's */
-        const char *other = getenv("SHIM_TOUCH_UNIQ");
-        if (touch && other) snprintf(arg, 64, "%s", other);
-        else memcpy(arg, uniq, sizeof(uniq));
+    const char *held = getenv("SHIM_PAD_HELD");
+    if (req == EVIOCGKEY((KEY_CNT + 7) / 8)) {
+        if (held && !strcmp(held, "unknown")) {
+            errno = EIO;
+            return -1;
+        }
+        memset(arg, 0, (KEY_CNT + 7) / 8);
+        if (held && !strcmp(held, "button")) ((unsigned char *)arg)[BTN_A / 8] |= 1 << (BTN_A % 8);
         return 0;
-    }
-    if (touch) {
-        const char *pad_name = getenv("SHIM_PAD_NAME") ? getenv("SHIM_PAD_NAME") : "Wireless Controller";
-        if (req == 0x1000 + EV_KEY) {
-            memset(arg, 0, (KEY_CNT + 7) / 8);
-            ((unsigned char *)arg)[BTN_LEFT / 8] |= 1 << (BTN_LEFT % 8);
-            return 0;
-        }
-        if (req == 0x1000 + EV_ABS) {
-            memset(arg, 0, (ABS_CNT + 7) / 8);
-            ((unsigned char *)arg)[0] |= 3;
-            ((unsigned char *)arg)[ABS_MT_POSITION_X / 8] |= 1 << (ABS_MT_POSITION_X % 8);
-            ((unsigned char *)arg)[ABS_MT_POSITION_Y / 8] |= 1 << (ABS_MT_POSITION_Y % 8);
-            return 0;
-        }
-        if (req == 0x2000) {
-            snprintf(arg, 160, "%s Touchpad", pad_name);
-            return 0;
-        }
-        if (req == 0x3000) return 0;
-        if (req >= 0x4000 && req < 0x4040) {
-            struct input_absinfo *ai = arg;
-            memset(ai, 0, sizeof(*ai));
-            ai->maximum = req == 0x4000 + ABS_MT_POSITION_Y ? 1079 : 1919;
-            return 0;
-        }
-        errno = ENOTTY;
-        return -1;
     }
     if (req == 0x1000 + EV_KEY) {
         memset(arg, 0, (KEY_CNT + 7) / 8);
@@ -148,6 +118,7 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
     if (req == 0x1000 + EV_ABS) {
         memset(arg, 0, (ABS_CNT + 7) / 8);
         ((unsigned char *)arg)[0] |= 3;
+        if (!ds3) ((unsigned char *)arg)[ABS_HAT0Y / 8] |= 1 << (ABS_HAT0Y % 8);
         if (ds3) /* the sticks, then 19 button pressures from 0x28 and the motion axes from 0x3b */
             for (int k = 0x28; k <= 0x3e; k++) ((unsigned char *)arg)[k / 8] |= 1 << (k % 8);
         else if (!dualsense) ((unsigned char *)arg)[ABS_MT_POSITION_X / 8] |= 1 << (ABS_MT_POSITION_X % 8);
@@ -166,19 +137,31 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
         ((unsigned char *)arg)[FF_RUMBLE / 8] |= 1 << (FF_RUMBLE % 8);
         return 0;
     }
-    if (req == 0x2000) {
-        strcpy(arg, name);
+    if (req > 0x2000 && req < 0x3000) {
+        size_t len = req - 0x2000;
+        size_t n = strlen(name);
+        if (n >= len) n = len - 1;
+        memcpy(arg, name, n);
+        ((char *)arg)[n] = '\0';
         return 0;
     }
-    if (req == 0x3000) return 0;
+    if (req == 0x3000) {
+        if (held && !strcmp(held, "grab-fail")) {
+            errno = EBUSY;
+            return -1;
+        }
+        return 0;
+    }
     if (req >= 0x4000 && req < 0x4040) {
         struct input_absinfo *ai = arg;
         memset(ai, 0, sizeof(*ai));
         ai->maximum = 255;
         ai->value = 128;
-        if (req == 0x4000 + ABS_MT_POSITION_X || req == 0x4000 + ABS_MT_POSITION_Y) { /* a DS4's touchpad */
-            ai->maximum = req == 0x4000 + ABS_MT_POSITION_X ? 1919 : 941;
-            ai->value = 0;
+        if (req == EVIOCGABS(ABS_Y) && held && !strcmp(held, "stick")) ai->value = 255;
+        if (req == EVIOCGABS(ABS_HAT0Y)) {
+            ai->minimum = -1;
+            ai->maximum = 1;
+            ai->value = held && !strcmp(held, "hat") ? 1 : 0;
         }
         /* the DS3's triggers travel on axes of their own: a range unlike the others tells a grab
          * that reads the right ones from one that asks for ABS_RX / ABS_RY */

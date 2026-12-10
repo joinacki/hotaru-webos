@@ -8,25 +8,38 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     name: Lint
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
 
       - name: Install the pinned tools (mise.toml)
-        uses: jdx/mise-action@v5
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
 
       - name: Install SDL2
-        run: brew install sdl2 pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config libjson-c-dev
 
       - name: Fetch LVGL
-        run: git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
+        run: |
+          git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
+          python3 scripts/native_dependencies.py check-lvgl
 
       - name: Format check (clang-format)
-        run: mise run lint:format
+        run: |
+          if ! mise run lint:format; then
+            mise run format
+            git diff -- src tests design
+            exit 1
+          fi
 
       - name: Static analysis (clang-tidy)
         run: mise run lint:tidy
@@ -39,16 +52,71 @@ jobs:
 
   host:
     name: Host tests and simulator
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: CI action pin policy and libchiaki TLS patch regression
+        run: |
+          python3 tests/baseline/test_ci_action_pins.py
+          sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
+          git submodule update --init chiaki-ng
+          python3 tests/baseline/test_chiaki_tls_patch.py
+
+      - name: Evdev node access policy regression
+        run: python3 tests/baseline/test_evdev_policy.py
+
+      - name: Private configuration and diagnostic log regression
+        run: python3 tests/baseline/test_private_config.py
 
       - name: Install SDL2
-        run: brew install sdl2 pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config libjson-c-dev
 
       - name: Fetch LVGL
-        run: git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
+        run: |
+          git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git third_party/lvgl
+          python3 scripts/native_dependencies.py check-lvgl
+
+      - name: PSN HTTPS policy and bounded-response regression
+        run: |
+          sudo apt-get install -y libcurl4-openssl-dev openssl
+          python3 tests/baseline/test_psn_https.py
+
+      - name: Native receipt and SBOM negative tests
+        run: python3 tests/baseline/test_native_dependencies.py
+
+      - name: Patched json-c Release memory regression (ASan/LSan)
+        run: python3 tests/baseline/test_jsonc_release.py
+
+      - name: Pinned libevent static event loop regression
+        run: python3 tests/baseline/test_libevent_release.py
+
+      - name: Pinned Opus static codec round-trip regression
+        run: python3 tests/baseline/test_opus_release.py
+
+      - name: Pinned MiniUPnPc static mock IGD regression
+        run: python3 tests/baseline/test_miniupnpc_release.py
+
+      - name: Isolated identity and config regression
+        run: python3 tests/baseline/test_identity.py
+
+      - name: DualSense trigger, haptics and indicator transport tests
+        run: python3 tests/baseline/test_triggers.py
+
+      - name: Touchpad sibling and two-contact protocol tests
+        run: python3 tests/baseline/test_touchpad.py
+
+      - name: Motion sensor and real libchiaki fusion tests
+        run: |
+          git submodule update --init chiaki-ng
+          test "$(git -C chiaki-ng rev-parse HEAD)" = 43728af2e639fecb8a7af1cd68c29820a40de973
+          python3 tests/baseline/test_motion.py
+
+      - name: Controller battery parser and ownership tests
+        run: python3 tests/baseline/test_battery.py
 
       - name: Host tests
         run: tests/host/run.sh
@@ -56,18 +124,364 @@ jobs:
       - name: Build the simulator
         run: |
           cmake -S sim -B out/sim -DCMAKE_BUILD_TYPE=Release -Wno-dev
-          cmake --build out/sim -j"$(sysctl -n hw.ncpu)"
+          cmake --build out/sim -j"$(nproc)"
 
-  tv:
-    name: TV build
-    runs-on: macos-latest
+  security:
+    name: Trivy security scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      TRIVY_VERSION: "0.77.0"
+      TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+      TRIVY_DISABLE_TELEMETRY: "true"
+      TRIVY_SKIP_VERSION_CHECK: "true"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: true
+          persist-credentials: false
+
+      - name: Install checksum-pinned Trivy
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/trivy.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+            -o "$archive"
+          printf '%s  %s\n' "$TRIVY_SHA256" "$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/trivy-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/trivy-bin" trivy
+          "$RUNNER_TEMP/trivy-bin/trivy" --version
+          echo "$RUNNER_TEMP/trivy-bin" >> "$GITHUB_PATH"
+
+      - name: Vulnerability and configuration inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/trivy-reports"
+          trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL \
+            --skip-dirs .git --timeout 8m --exit-code 0 --format json \
+            --output "$RUNNER_TEMP/trivy-inventory.json" .
+          # Publish identifiers and remediation metadata, not raw code snippets.
+          jq -e '{
+            SchemaVersion,
+            Results: [.Results[]? | {
+              Target, Class, Type,
+              Vulnerabilities: [.Vulnerabilities[]? | {
+                VulnerabilityID, PkgName, InstalledVersion, FixedVersion, Severity
+              }],
+              Misconfigurations: [.Misconfigurations[]? | {ID, Severity, Status}]
+            }]
+          }' "$RUNNER_TEMP/trivy-inventory.json" > "$RUNNER_TEMP/trivy-reports/inventory.json"
+          jq -r '"Detected vulnerability findings (HIGH/CRITICAL): " +
+            ([.Results[].Vulnerabilities[]] | length | tostring),
+            "Detected misconfiguration findings (HIGH/CRITICAL): " +
+            ([.Results[].Misconfigurations[]] | length | tostring)' \
+            "$RUNNER_TEMP/trivy-reports/inventory.json" >> "$GITHUB_STEP_SUMMARY"
+          echo "Vulnerability and misconfiguration policy: initial report-only baseline." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Secret scan (blocking, no secret values published)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          report="$RUNNER_TEMP/trivy-secrets.json"
+          trap 'rm -f "$report"' EXIT
+          trivy fs --scanners secret --skip-dirs .git --timeout 5m \
+            --exit-code 0 --format json --output "$report" .
+          count=$(jq -e '[.Results[]?.Secrets[]?] | length' "$report")
+          printf 'Secret findings: %s\n' "$count" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$count" -ne 0 ]; then
+            echo "::error::Potential secrets detected; review privately before merging."
+            exit 1
+          fi
+          echo TRIVY_SECRET_SCAN=PASS
+
+      - name: Upload sanitized Trivy report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trivy-security-report
+          path: ${{ runner.temp }}/trivy-reports/inventory.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  tv:
+    name: TV build and package acceptance
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          submodules: true
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify baseline ancestry and fork identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 1b15f8ce2b90d5d4d1bf769bbc32f395b825a95c HEAD
+          test "$(git -C chiaki-ng rev-parse HEAD)" = 43728af2e639fecb8a7af1cd68c29820a40de973
+          test "$(uname -s)-$(uname -m)" = Linux-aarch64
+          test "$(jq -er .id appinfo.json)" = com.joinacki.hotaru.enhanced
+          echo BASELINE_ANCESTRY=PASS
 
       - name: Build the .ipk
+        id: package
         uses: ./.github/actions/build-ipk
         with:
-          version: 0.0.${{ github.run_number }}
+          version: ${{ format('0.3.{0}', github.run_number) }}
+          clean-build: 'true'
+
+      - name: Require actual Remote Play and hardware media
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s out/chiaki-lib-staging/lib/libchiaki.a
+          test -s out/chiaki-lib-staging/link.txt
+          test -s out/build/hotaru-enhanced
+          grep -F -- '-DHOTARU_HAVE_LIBCHIAKI=1' out/build/CMakeFiles/hotaru.dir/flags.make
+          grep -F -- '-DHOTARU_HAVE_NDL=1' out/build/CMakeFiles/hotaru.dir/flags.make
+          python3 -c 'from pathlib import Path; assert b"motion: matched Bluetooth DualSense sensor sibling" in Path("out/build/hotaru-enhanced").read_bytes(), "motion reader missing from actual TV binary"'
+          echo MOTION_REAL_ARM_READER=PASS
+          echo SOURCE_BUILD=PASS
+
+      - name: Validate isolated experimental package
+        shell: bash
+        env:
+          IPK: ${{ steps.package.outputs.ipk }}
+        run: |
+          set -euo pipefail
+          python3 tests/baseline/validate_ipk.py "$IPK"
+          sha256sum "$IPK"
+          echo DEVICE_INSTALL=NOT_RUN
+          echo HARDWARE_ACCEPTANCE=NOT_RUN
+          printf 'source_commit=%s\ncheckout_commit=%s\n' "${{ github.event.pull_request.head.sha || github.sha }}" "$(git rev-parse HEAD)" > dist/SOURCE.txt
+
+      - name: Capture clean-build A evidence
+        run: python3 scripts/compare_clean_builds.py capture dist/reproducibility.json
+
+      - name: Upload clean-build A evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: clean-arm-build-a
+          path: dist/reproducibility.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload native SBOM for same-run audit
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-sbom-audit-input
+          path: |
+            dist/native-sbom.cdx.json
+            dist/SOURCE.txt
+            dist/com.joinacki.hotaru.enhanced_*.ipk.sha256
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Stage experimental IPK (no release)
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hotaru-enhanced-staging
+          path: |
+            dist/com.joinacki.hotaru.enhanced_*.ipk
+            dist/com.joinacki.hotaru.enhanced_*.ipk.sha256
+            dist/SOURCE.txt
+            dist/native-sbom.cdx.json
+            dist/com.joinacki.hotaru.enhanced.manifest.json
+            out/chiaki-lib-staging/native-receipt.json
+          if-no-files-found: error
+          retention-days: 3
+
+
+  tv-rebuild:
+    name: Independent clean ARM rebuild
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          submodules: true
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build identical source and version without caches
+        id: package
+        uses: ./.github/actions/build-ipk
+        with:
+          version: ${{ format('0.3.{0}', github.run_number) }}
+          clean-build: 'true'
+
+      - name: Validate independent package and capture evidence
+        shell: bash
+        env:
+          IPK: ${{ steps.package.outputs.ipk }}
+        run: |
+          python3 tests/baseline/validate_ipk.py "$IPK"
+          python3 scripts/compare_clean_builds.py capture dist/reproducibility.json
+
+      - name: Upload clean-build B evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: clean-arm-build-b
+          path: dist/reproducibility.json
+          if-no-files-found: error
+          retention-days: 7
+
+  reproducibility:
+    name: Compare independent ARM builds
+    needs: [tv, tv-rebuild]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: clean-arm-build-a
+          path: ${{ runner.temp }}/repro-a
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: clean-arm-build-b
+          path: ${{ runner.temp }}/repro-b
+      - name: Compare actual ELF, IPK and normalized payload
+        run: |
+          python3 scripts/compare_clean_builds.py compare "$RUNNER_TEMP/repro-a/reproducibility.json" "$RUNNER_TEMP/repro-b/reproducibility.json" "$RUNNER_TEMP/repro-report.json" --require-match
+      - name: Upload reproducibility report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: clean-arm-reproducibility-report
+          path: ${{ runner.temp }}/repro-report.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  toolchain-evidence:
+    name: SDK lock and receipt tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Candidate bundle negative tests
+        run: python3 tests/baseline/test_candidate_bundle.py
+      - name: SDK archive and receipt negative tests
+        run: python3 tests/baseline/test_sdk_lock.py
+      - name: Wheel lock and reproducibility negative tests
+        run: python3 tests/baseline/test_reproducibility.py
+      - name: Archive envelope determinism and identity tests
+        run: python3 tests/baseline/test_reproducible_archives.py
+      - name: Native advisory identity and API negative tests
+        run: python3 tests/baseline/test_native_osv_advisories.py
+
+  native-sbom:
+    name: Native SBOM vulnerability coverage
+    needs: tv
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      TRIVY_VERSION: "0.77.0"
+      TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+      TRIVY_DISABLE_TELEMETRY: "true"
+      TRIVY_SKIP_VERSION_CHECK: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download exact same-run SBOM
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: native-sbom-audit-input
+          path: ${{ runner.temp }}/native-sbom-input
+      - name: Install checksum-pinned Trivy
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/trivy.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+            -o "$archive"
+          printf '%s  %s\n' "$TRIVY_SHA256" "$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/trivy-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/trivy-bin" trivy
+          echo "$RUNNER_TEMP/trivy-bin" >> "$GITHUB_PATH"
+      - name: Scan actual native SBOM and measure recognition
+        run: python3 scripts/native_sbom_coverage.py "$RUNNER_TEMP/native-sbom-input" "$RUNNER_TEMP/native-sbom-reports"
+      - name: Query OSV native source commits with positive control
+        run: python3 scripts/native_osv_advisories.py "$RUNNER_TEMP/native-sbom-input" "$RUNNER_TEMP/native-sbom-reports"
+      - name: Upload OSV native advisory report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-osv-advisory-report
+          path: ${{ runner.temp }}/native-sbom-reports/osv-native-advisories.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload native vulnerability coverage report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-sbom-coverage-report
+          path: ${{ runner.temp }}/native-sbom-reports/coverage.json
+          if-no-files-found: warn
+          retention-days: 7
+
+
+  candidate:
+    name: Verified installation candidate
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [lint, host, security, tv, tv-rebuild, reproducibility, toolchain-evidence, native-sbom]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: hotaru-enhanced-staging
+          path: staging
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: '*-report'
+          path: reports
+      - name: Assemble and verify exact same-run candidate
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERSION: ${{ format('0.3.{0}', github.run_number) }}
+        run: |
+          set -euo pipefail
+          mkdir candidate
+          cp staging/dist/*.ipk staging/dist/*.ipk.sha256 staging/dist/*.manifest.json \
+            staging/dist/SOURCE.txt staging/dist/native-sbom.cdx.json candidate/
+          cp staging/out/chiaki-lib-staging/native-receipt.json candidate/
+          cp reports/clean-arm-reproducibility-report/repro-report.json candidate/
+          cp reports/native-sbom-coverage-report/coverage.json candidate/
+          cp reports/native-osv-advisory-report/osv-native-advisories.json candidate/
+          cp reports/trivy-security-report/inventory.json candidate/
+          cp docs/HARDWARE-ACCEPTANCE.md candidate/
+          cp docs/RELEASE-NOTES-CANDIDATE.md candidate/RELEASE_NOTES.md
+          python3 scripts/candidate_bundle.py assemble candidate \
+            --source "$SOURCE_COMMIT" --checkout "$(git rev-parse HEAD)" \
+            --version "$VERSION" --run-id "$GITHUB_RUN_ID"
+      - name: Upload verified installation candidate (no publication)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hotaru-enhanced-candidate
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 30

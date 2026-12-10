@@ -2,6 +2,10 @@
 #include "log.h"
 
 #include <pthread.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "log_privacy.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -22,8 +26,17 @@ static struct {
 static unsigned g_head, g_tail;
 
 void log_init(const char *path) {
-    g_file = fopen(path, "w");
     g_main = pthread_self();
+    int fd = open(path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid() || st.st_nlink != 1 ||
+        (st.st_mode & 0022) || fchmod(fd, 0600) != 0 || ftruncate(fd, 0) != 0) {
+        close(fd);
+        return;
+    }
+    g_file = fdopen(fd, "w");
+    if (!g_file) close(fd);
 }
 
 void log_close(void) {
@@ -46,7 +59,10 @@ static void vlog(const char *prefix, const char *fmt, va_list ap) {
     /* one line may be written from several threads (libchiaki logs from its own); keep it atomic */
     flockfile(f);
     fprintf(f, "%02d:%02d:%02d.%03ld %s", tm.tm_hour, tm.tm_min, tm.tm_sec, ts.tv_nsec / 1000000, prefix);
-    vfprintf(f, fmt, ap);
+    char msg[2048];
+    int n = vsnprintf(msg, sizeof(msg), fmt, ap);
+    if (n < 0 || (size_t)n >= sizeof(msg) || log_sensitive(msg)) fputs("[redacted diagnostic]", f);
+    else fputs(msg, f);
     fputc('\n', f);
     fflush(f);
     funlockfile(f);
@@ -63,8 +79,10 @@ void log_event(log_level_t level, const char *tag, const char *fmt, ...) {
     char msg[128];
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(msg, sizeof(msg), fmt, ap);
+    int n = vsnprintf(msg, sizeof(msg), fmt, ap);
     va_end(ap);
+    if (n < 0 || (size_t)n >= sizeof(msg) || log_sensitive(msg))
+        snprintf(msg, sizeof(msg), "%s", "[redacted diagnostic]");
     for (char *p = msg; *p; p++)
         if (*p == '#') *p = ' '; /* '#' is LVGL's label recolour marker */
     log_msg("ui: [%s] %s", tag, msg);

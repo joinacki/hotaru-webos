@@ -195,6 +195,7 @@ art_id_t art_pad(const char *pad_name) {
     return ART_DS4;
 }
 
+#if defined(HOTARU_TEST_EVDEV_FIFO) && !defined(HOTARU_HAVE_LIBCHIAKI)
 /* ---------- the PSN accounts' avatars ---------- */
 
 static const lv_coord_t g_avatar_sides[] = { ART_AVATAR_TILE, ART_AVATAR_TOPBAR, ART_AVATAR_ROW, ART_AVATAR_SUMMARY };
@@ -312,3 +313,11 @@ const lv_img_dsc_t *art_avatar(const uint8_t account_id[8], lv_coord_t side) {
     }
     return a->dsc[k].data ? &a->dsc[k] : NULL;
 }
+
+#else
+const lv_img_dsc_t *art_avatar(const uint8_t account_id[8], lv_coord_t side) {
+    (void)account_id;
+    (void)side;
+    return NULL;
+}
+#endif

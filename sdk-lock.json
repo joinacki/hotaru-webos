@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "hosts": {
+    "Linux-aarch64": {
+      "sdk": {
+        "tag": "webos-d7ed7ee.6",
+        "name": "arm-webos-linux-gnueabi_sdk-buildroot_linux-aarch64.tar.bz2",
+        "sha256": "45a2d12ff557457d92cde4fddaa77a6f1090fca03adc43bb74397e5e0c379501",
+        "size": 156605657,
+        "release_id": 144670653,
+        "asset_id": 154851138,
+        "evidence": "observed-download-sha256",
+        "repository": "webosbrew/native-toolchain"
+      },
+      "ares": {
+        "tag": "v0.7.0",
+        "name": "ares-cli-rs-v0.7.0-linux-aarch64.tar.gz",
+        "sha256": "dd35c60939c0024a26eeb1268c13a6c539fd129c293080ebc2901bb29346fd99",
+        "size": 6471620,
+        "release_id": 380434926,
+        "asset_id": 539455583,
+        "evidence": "github-release-asset-digest",
+        "repository": "webosbrew/ares-cli-rs"
+      }
+    },
+    "Darwin-arm64": {
+      "sdk": {
+        "tag": "webos-d7ed7ee.6",
+        "name": "arm-webos-linux-gnueabi_sdk-buildroot_darwin-arm64.tar.bz2",
+        "sha256": "954333694ab1fe1f7737e81a0be1e3188cdfffc1a119c81c86f5fcebf1857c45",
+        "size": 145888279,
+        "release_id": 144670653,
+        "asset_id": 154847731,
+        "evidence": "observed-download-sha256",
+        "repository": "webosbrew/native-toolchain"
+      },
+      "ares": {
+        "tag": "v0.7.0",
+        "name": "ares-cli-rs-v0.7.0-macos-aarch64.tar.gz",
+        "sha256": "9991cec27382a558885bef439437d2a0bdf9db6da38944ed463ada16fa8e4d22",
+        "size": 15827376,
+        "release_id": 380434926,
+        "asset_id": 539456123,
+        "evidence": "github-release-asset-digest",
+        "repository": "webosbrew/ares-cli-rs"
+      }
+    }
+  },
+  "evidence_run": 47125240684,
+  "independent_signature_verification": false
+}

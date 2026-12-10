@@ -16,8 +16,9 @@
 #define HOTARU_UPDATE_H
 
 #include <stdbool.h>
+#include "../identity.h"
 
-#define UPDATE_REPO "renjfk/hotaru-webos"
+#define UPDATE_REPO HOTARU_SOURCE_REPO
 
 void update_start(void);         /* main thread: asks once per run, later calls do nothing */
 bool update_poll(void);          /* main thread: true once for every answer that arrives */

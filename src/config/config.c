@@ -1,5 +1,6 @@
 /* config/config.c - in-memory settings + the key=value file behind them (see config.h). */
 #include "config.h"
+#include "../identity.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -14,14 +15,15 @@
 #include "../log.h"
 
 #define FILE_VERSION 1
-#define FILE_NAME    "hotaru.conf"
-#define FALLBACK_DIR "/tmp/hotaru"      /* writable everywhere, cleared on boot */
-#define DUID_PREFIX  "0000000700410080" /* chiaki-ng lib/include/chiaki/remote/holepunch.h */
-#define LINE_MAX_LEN 1024               /* longest valid line: an escaped 255-char token + key */
+#define FILE_NAME    HOTARU_CONFIG_FILE
+#define FALLBACK_DIR HOTARU_FALLBACK_DIR
+#define DUID_PREFIX  "0000000700410080"
+#define LINE_MAX_LEN 1024
 
 #define DEFAULT_CONFIG                                                                                                 \
     .stream = { .codec = CODEC_H265, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 15000, .hdr = false },  \
-    .input = { .rumble = true, .touchpad = true }, .session = { .sleep_on_disconnect = false }
+    .input = { .rumble = true, .touchpad = true, .motion = true, .indicators = true },                                 \
+    .session = { .sleep_on_disconnect = false }
 
 static const config_t g_defaults = { DEFAULT_CONFIG };
 static config_t g_config = { DEFAULT_CONFIG };
@@ -31,6 +33,9 @@ static config_psn_t g_psn[CONFIG_MAX_ACCOUNTS];
 static int g_psn_count;
 static char g_duid[CONFIG_DUID_LEN + 1];
 static char g_dir[512], g_path[600];
+static int g_dirfd = -1;
+static bool g_webos_mode_migration;
+#define CONFIG_MAX_BYTES (128 * 1024)
 
 config_t *config_get(void) { return &g_config; }
 
@@ -45,35 +50,116 @@ const char *config_codec_name(video_codec_t codec) {
 
 /* ---------- location ---------- */
 
+/* HOME and explicit config parent paths are provided by the launcher. Pin the
+ * final private directory by descriptor; do not follow its final symlink. */
 static bool mkdir_p(const char *dir) {
     char tmp[sizeof(g_dir)];
     snprintf(tmp, sizeof(tmp), "%s", dir);
     for (char *p = tmp + 1; *p; p++) {
         if (*p != '/') continue;
         *p = '\0';
-        mkdir(tmp, 0700); /* EEXIST and friends: the final stat() decides */
+        if (mkdir(tmp, 0700) != 0 && errno != EEXIST) return false;
         *p = '/';
     }
-    mkdir(tmp, 0700);
+    return mkdir(tmp, 0700) == 0 || errno == EEXIST;
+}
+
+static int open_private_dir(const char *dir, bool migrate_webos_mode) {
+    if (!mkdir_p(dir)) {
+        log_msg("config: directory mkdir failed errno=%d", errno);
+        return -1;
+    }
+    int fd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        log_msg("config: directory open failed errno=%d", errno);
+        return -1;
+    }
     struct stat st;
-    return stat(tmp, &st) == 0 && S_ISDIR(st.st_mode) && access(tmp, W_OK) == 0;
+    if (fstat(fd, &st) != 0) {
+        log_msg("config: directory stat failed errno=%d", errno);
+        close(fd);
+        return -1;
+    }
+    if (!S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 07000) ||
+        ((st.st_mode & 0022) && !(migrate_webos_mode && (st.st_mode & 0777) == 0777))) {
+        log_msg("config: directory rejected mode=%04o uid=%u euid=%u migration=%u", (unsigned)(st.st_mode & 07777),
+                (unsigned)st.st_uid, (unsigned)geteuid(), (unsigned)migrate_webos_mode);
+        close(fd);
+        return -1;
+    }
+    bool migrate = (st.st_mode & 0777) == 0777;
+    /* webOS may restore legacy 0777 directory modes on installation. Only
+     * tighten the app-owned default directory, via the pinned descriptor.
+     * Never follow links, change ownership, or trust an unsafe config file. */
+    if ((st.st_mode & 07777) != 0700 && fchmod(fd, 0700) != 0) {
+        log_msg("config: directory chmod failed errno=%d", errno);
+        close(fd);
+        return -1;
+    }
+    if (fstat(fd, &st) != 0 || st.st_uid != geteuid() || (st.st_mode & 07777) != 0700) {
+        log_msg("config: directory verification failed");
+        close(fd);
+        return -1;
+    }
+    if (migrate) log_event(LOG_OK, "CONFIG", "Migrated webOS configuration directory to 0700");
+    return fd;
 }
 
 static void resolve_path(void) {
     if (g_path[0]) return;
     const char *env = getenv("HOTARU_CONFIG_DIR"), *home = getenv("HOME");
-    if (env && *env) snprintf(g_dir, sizeof(g_dir), "%s", env);
+    int n;
+    if (env && *env) n = snprintf(g_dir, sizeof(g_dir), "%s", env);
 #ifdef __linux__
-    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/conf", home); /* the TV: HOME = app dir */
+    else if (home && *home) n = snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_CONFIG_SUBDIR, home);
 #else
-    else if (home && *home) snprintf(g_dir, sizeof(g_dir), "%s/.hotaru", home);
+    else if (home && *home) n = snprintf(g_dir, sizeof(g_dir), "%s/" HOTARU_DESKTOP_SUBDIR, home);
 #endif
-    if (!g_dir[0] || !mkdir_p(g_dir)) {
-        if (g_dir[0]) log_event(LOG_WARN, "CONFIG", "%s is not writable, settings last until reboot", g_dir);
-        snprintf(g_dir, sizeof(g_dir), "%s", FALLBACK_DIR);
-        mkdir_p(g_dir);
+    else n = snprintf(g_dir, sizeof(g_dir), "%s", FALLBACK_DIR);
+    if (n < 0 || (size_t)n >= sizeof(g_dir) || g_dir[0] != '/') {
+        log_event(LOG_ERR, "CONFIG", "Invalid configuration directory; persistence disabled");
+        return;
+    }
+    /* Reject trailing slashes so O_NOFOLLOW applies to the actual directory. */
+    while (n > 1 && g_dir[n - 1] == '/') g_dir[--n] = '\0';
+    if (n == 1 || strstr(g_dir, "/../") || strstr(g_dir, "/./") || !strcmp(g_dir + n - 2, "/.") ||
+        (n >= 3 && !strcmp(g_dir + n - 3, "/.."))) {
+        log_event(LOG_ERR, "CONFIG", "Invalid configuration directory; persistence disabled");
+        return;
     }
     snprintf(g_path, sizeof(g_path), "%s/" FILE_NAME, g_dir);
+    bool migrate_webos_mode = false;
+#ifdef HOTARU_HAVE_NDL
+    /* Only the launcher HOME default, never an explicit override or /tmp. */
+    migrate_webos_mode = (!env || !*env) && home && *home;
+#endif
+    g_dirfd = open_private_dir(g_dir, migrate_webos_mode);
+    g_webos_mode_migration = g_dirfd >= 0 && migrate_webos_mode;
+    if (g_dirfd < 0)
+        log_event(LOG_ERR, "CONFIG", "Unsafe or unavailable configuration directory; persistence disabled");
+}
+
+static bool owned_config_file(const struct stat *st) {
+    return S_ISREG(st->st_mode) && st->st_uid == geteuid() && st->st_nlink == 1 && !(st->st_mode & 07000);
+}
+
+static bool private_file(const struct stat *st) { return owned_config_file(st) && !(st->st_mode & 0022); }
+
+/* The LG installer has also reset an existing config file to exactly 0777.
+ * Only the TV default HOME, inside the verified 0700 directory, may repair
+ * that mode. Never read or overwrite a link, foreign file or other unsafe mode. */
+static bool can_migrate_file(const struct stat *st) {
+    if (!g_webos_mode_migration || !owned_config_file(st) || (st->st_mode & 07777) != 0777) return false;
+    struct stat dir;
+    return fstat(g_dirfd, &dir) == 0 && S_ISDIR(dir.st_mode) && dir.st_uid == geteuid() &&
+           (dir.st_mode & 07777) == 0700;
+}
+
+static bool destination_safe(void) {
+    struct stat st;
+    if (g_dirfd < 0) return false;
+    if (fstatat(g_dirfd, FILE_NAME, &st, AT_SYMLINK_NOFOLLOW) != 0) return errno == ENOENT;
+    return private_file(&st) && st.st_size <= CONFIG_MAX_BYTES;
 }
 
 const char *config_path(void) {
@@ -117,6 +203,8 @@ static void write_all(FILE *f) {
     put_int(f, "stream.smooth_ms", c->stream.smooth_ms);
     put_int(f, "input.rumble", c->input.rumble);
     put_int(f, "input.touch", c->input.touchpad);
+    put_int(f, "input.motion", c->input.motion);
+    put_int(f, "input.indicators", c->input.indicators);
     put_int(f, "session.sleep_on_disconnect", c->session.sleep_on_disconnect);
     put_int(f, "debug.probe", c->debug.probe);
     for (int i = 0; i < g_psn_count; i++) {
@@ -151,21 +239,41 @@ static void write_all(FILE *f) {
 
 bool config_save(void) {
     resolve_path();
-    char tmp[sizeof(g_path) + 8];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", g_path);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600); /* keys and tokens: owner only */
-    FILE *f = fd >= 0 ? fdopen(fd, "w") : NULL;
+    if (!destination_safe()) {
+        log_event(LOG_ERR, "CONFIG", "Unsafe configuration destination; not saved");
+        return false;
+    }
+    /* Exclusive creation, relative to the already-open directory. Never open
+     * an existing temp file, even if a stale file or link has the same name. */
+    char tmp[96];
+    int fd = -1;
+    for (unsigned i = 0; i < 128; i++) {
+        snprintf(tmp, sizeof(tmp), ".hotaru-save-%ld-%u", (long)getpid(), i);
+        fd = openat(g_dirfd, tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+        if (fd >= 0 || errno != EEXIST) break;
+    }
+    if (fd < 0) {
+        log_msg("config: temporary file creation failed errno=%d", errno);
+        log_event(LOG_ERR, "CONFIG", "Cannot create private configuration temporary file");
+        return false;
+    }
+    FILE *f = fchmod(fd, 0600) == 0 ? fdopen(fd, "w") : NULL;
     if (!f) {
-        log_event(LOG_ERR, "CONFIG", "cannot write %s: %s", tmp, strerror(errno));
-        if (fd >= 0) close(fd);
+        close(fd);
+        unlinkat(g_dirfd, tmp, 0);
         return false;
     }
     write_all(f);
     bool ok = !ferror(f) && fflush(f) == 0 && fsync(fileno(f)) == 0;
     if (fclose(f) != 0) ok = false;
-    if (!ok || rename(tmp, g_path) != 0) {
-        log_event(LOG_ERR, "CONFIG", "saving %s failed: %s", g_path, strerror(errno));
-        unlink(tmp);
+    if (!ok || !destination_safe() || renameat(g_dirfd, tmp, g_dirfd, FILE_NAME) != 0) {
+        unlinkat(g_dirfd, tmp, 0);
+        log_event(LOG_ERR, "CONFIG", "Atomic configuration save failed");
+        return false;
+    }
+    if (fsync(g_dirfd) != 0) {
+        log_msg("config: directory sync failed errno=%d", errno);
+        log_event(LOG_WARN, "CONFIG", "Configuration saved, directory sync failed");
         return false;
     }
     return true;
@@ -307,6 +415,8 @@ static void apply(const char *k, const char *v, config_host_t *hosts, bool *seen
     else if (!strcmp(k, "stream.smooth_ms")) get_int(v, 0, 300, &s->smooth_ms);
     else if (!strcmp(k, "input.rumble")) get_bool(v, &in->rumble);
     else if (!strcmp(k, "input.touch")) get_bool(v, &in->touchpad);
+    else if (!strcmp(k, "input.motion")) get_bool(v, &in->motion);
+    else if (!strcmp(k, "input.indicators")) get_bool(v, &in->indicators);
     else if (!strcmp(k, "session.sleep_on_disconnect")) get_bool(v, &g_config.session.sleep_on_disconnect);
     else if (!strcmp(k, "debug.probe")) get_bool(v, &g_config.debug.probe);
     else if (!strncmp(k, "psn.", 4)) apply_psn(k + 4, v);
@@ -335,9 +445,40 @@ static void reset(void) {
 bool config_load(void) {
     reset();
     resolve_path();
-    FILE *f = fopen(g_path, "r");
+    if (g_dirfd < 0) return false;
+    int fd = openat(g_dirfd, FILE_NAME, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        log_msg("config: file unavailable, using defaults errno=%d", errno);
+        return false;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0) {
+        log_msg("config: file stat failed errno=%d", errno);
+        close(fd);
+        return false;
+    }
+    bool migrate = can_migrate_file(&st);
+    if ((!private_file(&st) && !migrate) || st.st_size > CONFIG_MAX_BYTES) {
+        log_msg("config: file rejected mode=%04o uid=%u euid=%u links=%u", (unsigned)(st.st_mode & 07777),
+                (unsigned)st.st_uid, (unsigned)geteuid(), (unsigned)st.st_nlink);
+        close(fd);
+        log_event(LOG_ERR, "CONFIG", "Unsafe configuration file; not loaded");
+        return false;
+    }
+    if ((st.st_mode & 07777) != 0600 && fchmod(fd, 0600) != 0) {
+        log_msg("config: file chmod failed errno=%d", errno);
+        close(fd);
+        return false;
+    }
+    if (fstat(fd, &st) != 0 || !private_file(&st) || (st.st_mode & 07777) != 0600 || st.st_size > CONFIG_MAX_BYTES) {
+        log_msg("config: file verification failed");
+        close(fd);
+        return false;
+    }
+    if (migrate) log_event(LOG_OK, "CONFIG", "Migrated webOS configuration file to 0600");
+    FILE *f = fdopen(fd, "r");
     if (!f) {
-        log_msg("config: no file at %s, using defaults", g_path);
+        close(fd);
         return false;
     }
     static config_host_t hosts[CONFIG_MAX_HOSTS];
@@ -361,7 +502,12 @@ bool config_load(void) {
         *eq = '\0';
         apply(line, eq + 1, hosts, seen);
     }
-    fclose(f);
+    bool read_ok = !ferror(f);
+    if (fclose(f) != 0) read_ok = false;
+    if (!read_ok) {
+        reset();
+        return false;
+    }
     validate();
     /* accounts: the indexed block, else the single account an older file stored */
     for (int i = 0; i < CONFIG_MAX_ACCOUNTS; i++) {

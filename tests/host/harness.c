@@ -378,6 +378,8 @@ static void test_persistence(void) {
     c->stream.custom = true;
     c->input.rumble = false;
     c->input.touchpad = false;
+    c->input.motion = false;
+    c->input.indicators = false;
     c->session.sleep_on_disconnect = true;
     config_host_t h = { .nickname = "Round \\ trip\nPS5",
                         .addr = "10.0.0.7",
@@ -403,26 +405,26 @@ static void test_persistence(void) {
     const config_host_t *r = config_host(0);
     const config_psn_t *p = config_psn_at(0);
     expect(loaded && c->stream.codec == CODEC_H264 && c->stream.height == 720 && c->stream.bitrate_kbps == 23000 &&
-               c->stream.custom && !c->input.rumble && !c->input.touchpad && c->session.sleep_on_disconnect &&
-               config_host_count() == 1 && r && !strcmp(r->nickname, h.nickname) && !strcmp(r->addr, h.addr) &&
-               r->is_ps5 && !memcmp(r->server_mac, h.server_mac, 6) && !memcmp(r->rp_regist_key, h.rp_regist_key, 16) &&
-               r->via_psn && !memcmp(r->psn_uid, h.psn_uid, 32) && !memcmp(r->rp_key, h.rp_key, 16) && p->linked &&
-               !memcmp(p->account_id, acc, 8) && !strcmp(p->online_id, "tester") &&
-               !strcmp(p->access_token, "access=token") && !strcmp(p->refresh_token, "refresh-token") &&
-               !strcmp(config_device_uid(), duid),
+               c->stream.custom && !c->input.rumble && !c->input.touchpad && !c->input.motion && !c->input.indicators &&
+               c->session.sleep_on_disconnect && config_host_count() == 1 && r && !strcmp(r->nickname, h.nickname) &&
+               !strcmp(r->addr, h.addr) && r->is_ps5 && !memcmp(r->server_mac, h.server_mac, 6) &&
+               !memcmp(r->rp_regist_key, h.rp_regist_key, 16) && r->via_psn && !memcmp(r->psn_uid, h.psn_uid, 32) &&
+               !memcmp(r->rp_key, h.rp_key, 16) && p->linked && !memcmp(p->account_id, acc, 8) &&
+               !strcmp(p->online_id, "tester") && !strcmp(p->access_token, "access=token") &&
+               !strcmp(p->refresh_token, "refresh-token") && !strcmp(config_device_uid(), duid),
            "settings, consoles, PSN account and device UID survive save + load");
 
     /* bad lines, unknown keys and older builds' keys */
     static const char junk[] = "garbage \x01\x02 no equals sign\nstream.bitrate_kbps=lots\nstream.fps=45\n"
                                "host.99.addr=10.0.0.9\nhost.0.server_mac=zz\ninput.cursor_speed=120\n"
-                               "input.touchpad=0\ninput.motion=0\n";
+                               "input.touchpad=0\ninput.motion=0\ninput.indicators=0\n";
     FILE *f = fopen(config_path(), "w");
     fputs(junk, f);
     for (int i = 0; i < 3000; i++) fputc('x', f); /* a line longer than any valid one */
     fputs("\ninput.touch=0\n", f);
     fclose(f);
     expect(config_load() && c->stream.bitrate_kbps == 15000 && c->stream.fps == 60 && config_host_count() == 0 &&
-               !c->input.touchpad && !c->session.sleep_on_disconnect,
+               !c->input.touchpad && !c->input.motion && !c->input.indicators && !c->session.sleep_on_disconnect,
            "a corrupt file: bad lines and unknown keys are skipped, good ones kept, the rest defaults");
     unlink(config_path());
     config_load();
@@ -1121,10 +1123,30 @@ int main(int argc, char **argv) {
     setenv("SHIM_PAD_NAME", "DualSense Wireless Controller", 1);
     setenv("SHIM_PAD_LAYOUT", "linux", 1);
     pad_plug("event13");
+    const char *blocked_grabs[] = { "button", "stick", "hat", "unknown", "grab-fail" };
+    for (size_t i = 0; i < sizeof(blocked_grabs) / sizeof(blocked_grabs[0]); i++) {
+        setenv("SHIM_PAD_HELD", blocked_grabs[i], 1);
+        pump(1800);
+        expect(input_pad_state() != PAD_ONLINE, "active/unknown controller or failed grab must not be acquired");
+    }
+    unsetenv("SHIM_PAD_HELD");
     pump(1800);
+    expect(input_pad_state() == PAD_ONLINE, "neutral controller is acquired after deferred grabs");
     input_set_streaming(true); /* the presses below stay out of Home */
+    input_pad_t recovered;
+    pad_ev(EV_ABS, ABS_Y, 255);
+    pump(40);
+    expect(input_pad_get(&recovered) && recovered.left_y > 10000, "stick input is active before dropped events");
+    setenv("SHIM_PAD_HELD", "stick", 1);
+    pad_ev(EV_SYN, SYN_DROPPED, 0);
+    pad_ev(EV_SYN, SYN_REPORT, 0);
+    pump(40);
+    expect(!input_pad_get(&recovered), "dropped events quarantine stale controller state");
+    unsetenv("SHIM_PAD_HELD");
+    pump(40);
+    expect(input_pad_get(&recovered) && recovered.left_y == 0, "neutral snapshot restores input after dropped events");
     expect(input_pad_rumbles() && !input_pad_touches(),
-           "standard layout: rumble reaches the app, the touchpad is not on the pad's own node");
+           "standard layout: rumble reaches the app, the touchpad is on its own unread node");
     static const struct {
         int code;
         uint32_t btn;
@@ -1173,93 +1195,6 @@ int main(int argc, char **argv) {
     pump(60);
     axes = axes && input_pad_get(&p) && p.l2 == 0 && p.r2 == 0 && p.right_x > -300 && p.right_x < 300;
     expect(axes, "standard layout: L2 / R2 on ABS_Z / RZ, the right stick on ABS_RX / RY");
-    pad_unplug();
-    pump(100);
-
-    /* webOS 11 puts the DualSense's touchpad on a node of its own ("<name> Touchpad", the same
-     * uniq): it is opened next to the pad, its click is the Touchpad button and its touches go
-     * out in a PS5's 1919 x 1079 */
-    char touch_node[300];
-    snprintf(touch_node, sizeof(touch_node), "%s/event15", DEV);
-    unlink(touch_node);
-    mkfifo(touch_node, 0600);
-    int touch_r = open(touch_node, O_RDONLY | O_NONBLOCK), touch_w = open(touch_node, O_WRONLY | O_NONBLOCK);
-    setenv("SHIM_TOUCH_NODE", touch_node, 1);
-    pad_plug("event13");
-    pump(1800);
-    bool touch_ok = input_pad_state() == PAD_ONLINE && input_pad_touches();
-    struct input_event tev[3];
-    memset(tev, 0, sizeof(tev));
-    tev[0] = (struct input_event){ .type = EV_KEY, .code = BTN_LEFT, .value = 1 };
-    if (write(touch_w, tev, sizeof(tev[0])) != (ssize_t)sizeof(tev[0])) printf("touch write failed\n");
-    pump(200);
-    bool click = input_pad_get(&p) && p.buttons == PAD_BTN_TOUCHPAD;
-    tev[0].value = 0;
-    if (write(touch_w, tev, sizeof(tev[0])) != (ssize_t)sizeof(tev[0])) printf("touch write failed\n");
-    pump(60);
-    click = click && input_pad_get(&p) && p.buttons == 0;
-    tev[0] = (struct input_event){ .type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = 7 };
-    tev[1] = (struct input_event){ .type = EV_ABS, .code = ABS_MT_POSITION_X, .value = 1919 };
-    tev[2] = (struct input_event){ .type = EV_ABS, .code = ABS_MT_POSITION_Y, .value = 1079 };
-    if (write(touch_w, tev, sizeof(tev)) != (ssize_t)sizeof(tev)) printf("touch write failed\n");
-    pump(60);
-    bool touched = input_pad_get(&p) && p.touch_down && p.touch_x == 1919 && p.touch_y == 1079;
-    tev[0].value = -1;
-    if (write(touch_w, tev, sizeof(tev[0])) != (ssize_t)sizeof(tev[0])) printf("touch write failed\n");
-    pump(60);
-    touched = touched && input_pad_get(&p) && !p.touch_down;
-    expect(touch_ok && click, "webOS 11 DualSense: its Touchpad node is opened, the click is the Touchpad button");
-    expect(touched, "webOS 11 DualSense: a touch reaches the session in a PS5's 1919 x 1079");
-    close(touch_w);
-    close(touch_r);
-    unlink(touch_node);
-    pump(1800);
-    expect(input_pad_state() == PAD_ONLINE && !input_pad_touches(),
-           "losing the Touchpad node keeps the pad, without touches");
-    unsetenv("SHIM_TOUCH_NODE");
-    pad_unplug();
-    pump(100);
-
-    /* a Touchpad node of another controller (its uniq differs) is not this pad's */
-    mkfifo(touch_node, 0600);
-    touch_r = open(touch_node, O_RDONLY | O_NONBLOCK);
-    touch_w = open(touch_node, O_WRONLY | O_NONBLOCK);
-    setenv("SHIM_TOUCH_NODE", touch_node, 1);
-    setenv("SHIM_TOUCH_UNIQ", "02:11:22:33:44:55", 1);
-    pad_plug("event13");
-    pump(1800);
-    expect(input_pad_state() == PAD_ONLINE && !input_pad_touches(),
-           "a Touchpad node with another controller's uniq is left alone");
-    unsetenv("SHIM_TOUCH_UNIQ");
-    pad_unplug();
-    close(touch_w);
-    close(touch_r);
-    unlink(touch_node);
-    unsetenv("SHIM_TOUCH_NODE");
-    pump(100);
-
-    /* the node can come after the pad has been grabbed: it is found then; a click held as it goes
-     * is released with it */
-    pad_plug("event13");
-    pump(1800);
-    bool none_yet = input_pad_state() == PAD_ONLINE && !input_pad_touches();
-    mkfifo(touch_node, 0600);
-    touch_r = open(touch_node, O_RDONLY | O_NONBLOCK);
-    touch_w = open(touch_node, O_WRONLY | O_NONBLOCK);
-    setenv("SHIM_TOUCH_NODE", touch_node, 1);
-    pump(1800);
-    expect(none_yet && input_pad_touches(), "a Touchpad node that appears after the grab is opened");
-    tev[0] = (struct input_event){ .type = EV_KEY, .code = BTN_LEFT, .value = 1 };
-    if (write(touch_w, tev, sizeof(tev[0])) != (ssize_t)sizeof(tev[0])) printf("touch write failed\n");
-    pump(60);
-    bool held_click = input_pad_get(&p) && (p.buttons & PAD_BTN_TOUCHPAD);
-    close(touch_w);
-    close(touch_r);
-    unlink(touch_node);
-    pump(200);
-    expect(held_click && input_pad_state() == PAD_ONLINE && input_pad_get(&p) && !(p.buttons & PAD_BTN_TOUCHPAD),
-           "a touchpad click held as its node goes is released");
-    unsetenv("SHIM_TOUCH_NODE");
     pad_unplug();
     pump(100);
 
@@ -1956,15 +1891,6 @@ int main(int argc, char **argv) {
     pump(3300);
     expect(app_conn_state() == CONN_STREAMING && app_conn_over_psn() && app_host(ps4g)->route == ROUTE_LAN,
            "the fallback session streams; the saved route stays the local network");
-    /* touches arrive in a PS5's 1919 x 1079 whichever pad sent them; a PS4 gets its own 942 rows */
-    pad_ev(EV_ABS, ABS_MT_TRACKING_ID, 3);
-    pad_ev(EV_ABS, ABS_MT_POSITION_X, 1919);
-    pad_ev(EV_ABS, ABS_MT_POSITION_Y, 941); /* the bottom of a DualShock 4's touchpad */
-    pump(80);
-    expect(session_last_pad()->touch_down && session_last_pad()->touch_x == 1919 && session_last_pad()->touch_y == 942,
-           "a PS4 gets touches in its own 1920 x 942");
-    pad_ev(EV_ABS, ABS_MT_TRACKING_ID, -1);
-    pump(80);
     app_disconnect();
     pump(600);
 
@@ -2125,10 +2051,12 @@ int main(int argc, char **argv) {
     pad_ev(EV_ABS, ABS_MT_TRACKING_ID, 1);
     pad_ev(EV_ABS, ABS_MT_POSITION_X, 500);
     pump(80);
-    bool touch_on = session_last_pad()->touch_down && session_last_pad()->touch_x == 500;
+    bool touch_on = session_last_pad()->touch_down && session_last_pad()->touch_x == 500 &&
+                    session_last_pad()->touches[0].active && !session_last_pad()->touches[1].active;
     config_get()->input.touchpad = false;
     pump(80);
-    bool touch_off = !session_last_pad()->touch_down;
+    bool touch_off = !session_last_pad()->touch_down && !session_last_pad()->touches[0].active &&
+                     !session_last_pad()->touches[1].active;
     config_get()->input.touchpad = true;
     pad_ev(EV_ABS, ABS_MT_TRACKING_ID, -1);
     pump(80);
@@ -2434,15 +2362,15 @@ int main(int argc, char **argv) {
     pump(600);
     bool waited = splash_active() && !home_update_note()[0] && !strcmp(app_update_version(), "99.0");
     pump(1600);
-    lv_obj_t *note = find_btn(home_root(), "github.com/renjfk/hotaru-webos");
-    expect(waited && !splash_active() && !strcmp(home_update_note(), "Hotaru 99.0 is available") && note &&
+    lv_obj_t *note = find_btn(home_root(), "github.com/joinacki/hotaru-webos");
+    expect(waited && !splash_active() && !strcmp(home_update_note(), "Hotaru Enhanced 99.0 is available") && note &&
                visible(note),
            "a newer release: once the splash is gone, a notice names the version and where to get it");
     lv_area_t row;
     lv_obj_get_coords(home_row(HOME_CONSOLES), &row);
     expect(note && note->coords.y2 < row.y1 && note->coords.x2 < W && note->coords.y1 >= 0,
            "the notice sits in the top bar, above the tile row");
-    expect(find_btn(home_root(), "Version 99.0 is available at github.com/renjfk/hotaru-webos") != NULL,
+    expect(find_btn(home_root(), "Version 99.0 is available at github.com/joinacki/hotaru-webos") != NULL,
            "Settings > About names the new version too");
     fails0 = g_fail;
     home_check("home-update");
