@@ -226,7 +226,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor 1b15f8ce2b90d5d4d1bf769bbc32f395b825a95c HEAD
+          # Squash-only repository policy: preserve the historical baseline via
+          # the archived accepted history and an exact tree-equivalent main anchor.
+          if ! git merge-base --is-ancestor 1b15f8ce2b90d5d4d1bf769bbc32f395b825a95c HEAD; then
+            git merge-base --is-ancestor 2ddfc41de7e008ac4a12b8c54be63f8fff383131 HEAD
+            git merge-base --is-ancestor 1b15f8ce2b90d5d4d1bf769bbc32f395b825a95c c85bb20455170f1e3df71b2aaef02885018db966
+            test "$(git rev-parse '2ddfc41de7e008ac4a12b8c54be63f8fff383131^{tree}')" = 56e5e256f09079d8281caa0291e762d0e7606890
+            test "$(git rev-parse 'c85bb20455170f1e3df71b2aaef02885018db966^{tree}')" = 56e5e256f09079d8281caa0291e762d0e7606890
+          fi
           test "$(git -C chiaki-ng rev-parse HEAD)" = 43728af2e639fecb8a7af1cd68c29820a40de973
           test "$(uname -s)-$(uname -m)" = Linux-aarch64
           test "$(jq -er .id appinfo.json)" = com.joinacki.hotaru.enhanced
