@@ -4,7 +4,7 @@ This is an independently installable experimental fork of [renjfk/Hotaru](https:
 
 **No stable fork release exists.** Use the `hotaru-enhanced-candidate` artifact from a successful fork CI run, with ID `com.joinacki.hotaru.enhanced` and name `Hotaru Enhanced`. Keep original Hotaru installed and close one client before streaming with the other. The candidate implements experimental Bluetooth DualSense adaptive triggers, native haptics, touchpad, motion and indicators; the full LG C5 hardware acceptance is still pending. Upstream feature/hardware claims below are historical, not certification of this fork.
 
-See [experimental installation](docs/EXPERIMENTAL.md) and the [combined hardware acceptance checklist](docs/HARDWARE-ACCEPTANCE.md).
+See [experimental installation](docs/EXPERIMENTAL.md) and the [release process](RELEASE_PROCESS.md).
 
 ---
 

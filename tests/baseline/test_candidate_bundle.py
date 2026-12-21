@@ -47,8 +47,7 @@ def fixture(folder):
     write(folder / "coverage.json", dict(common, scanner_execution="PASS", components=components,
           vulnerability_findings=[]))
     write(folder / "inventory.json", {"Results": []})
-    for name in ("HARDWARE-ACCEPTANCE.md", "RELEASE_NOTES.md"):
-        (folder / name).write_text("Synthetic documentation fixture\n")
+    (folder / "RELEASE_NOTES.md").write_text("Synthetic release notes\n")
     return digest
 
 

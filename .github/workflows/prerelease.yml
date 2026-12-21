@@ -22,4 +22,4 @@ jobs:
         run: |
           echo "PR builds are read-only CI runs; use the verified hotaru-enhanced-candidate artifact."
           echo "No PR code checkout, tag creation or release publication in this workflow."
-          echo "See the repository Actions CI runs and docs/HARDWARE-ACCEPTANCE.md." >> "$GITHUB_STEP_SUMMARY"
+          echo "See the repository Actions CI runs and RELEASE_PROCESS.md." >> "$GITHUB_STEP_SUMMARY"
