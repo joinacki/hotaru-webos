@@ -1,6 +1,6 @@
 # User guide — Hotaru Enhanced
 
-Enhanced is an independent experimental fork. Install only `com.joinacki.hotaru.enhanced_<version>_arm.ipk` from the verified `hotaru-enhanced-candidate` archive in this repository's successful CI. Keep original Hotaru separately installed; sign into Enhanced independently. PSN avatars are currently disabled (initials are shown). The general controls below derive from upstream documentation; see [hardware acceptance](HARDWARE-ACCEPTANCE.md) for Enhanced-specific controller checks.
+Enhanced is an independent experimental fork. Install only `com.joinacki.hotaru.enhanced_<version>_arm.ipk` from the verified `hotaru-enhanced-candidate` archive in this repository's successful CI. Keep original Hotaru separately installed; sign into Enhanced independently. PSN avatars are currently disabled (initials are shown). The general controls below derive from upstream documentation; see the [release process](../RELEASE_PROCESS.md) for Enhanced-specific controller checks.
 
 - [Before you start](#before-you-start)
 - [Installing](#installing)

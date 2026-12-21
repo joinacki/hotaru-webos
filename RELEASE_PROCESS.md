@@ -4,9 +4,9 @@ This fork uses one verified CI candidate for installation, not the upstream auto
 
 ## Candidate
 
-On same-repository PRs and pushes to main, the eight software jobs must succeed before the final candidate job runs. Download `hotaru-enhanced-candidate` from that run. It contains the isolated ARM IPK, checksum, webOS manifest, native receipt/SBOM, source and checkout identities, two-build reproducibility report, sanitized Trivy and native advisory reports, release notes, hardware checklist and CANDIDATE.json. The latter records all file digests, the exact version and CI run ID. Keep the archive for 30-day artifact expiry. CI version is 0.3.<CI run number>.
+On same-repository PRs and pushes to main, the eight software jobs must succeed before the final candidate job runs. Download `hotaru-enhanced-candidate` from that run. It contains the isolated ARM IPK, checksum, webOS manifest, native receipt/SBOM, source and checkout identities, two-build reproducibility report, sanitized Trivy and native advisory reports, release notes and CANDIDATE.json. The latter records all file digests, the exact version and CI run ID. Keep the archive for 30-day artifact expiry. CI version is 0.3.<CI run number>.
 
-Before merging, test the candidate using [HARDWARE-ACCEPTANCE.md](docs/HARDWARE-ACCEPTANCE.md). Software PASS does not establish physical acceptance, legal compliance or full advisory coverage. If a merge creates different package bytes or a different checkout, validate the resulting main artifact separately before publication. No public release or tag from CI.
+Check on LG C5 that PSN sign-in survives a restart and that DualSense haptics and adaptive triggers work, including when the controller is connected after Remote Play starts. Record the TV model, game, exact candidate version and IPK SHA-256. Software PASS does not establish physical acceptance, legal compliance or full advisory coverage. If a merge creates different package bytes or a different checkout, validate the resulting main artifact separately before publication. No public release or tag from CI.
 
 ## Explicit publication (only after owner approval)
 

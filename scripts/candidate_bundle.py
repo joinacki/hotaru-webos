@@ -19,7 +19,7 @@ MATCH_KEYS = {"elf_sha256", "packaged_elf_sha256", "ipk_sha256", "sbom_sha256",
               "native_archives", "payload", "control", "outer_members"}
 EVIDENCE = {"SOURCE.txt", "native-sbom.cdx.json", "native-receipt.json",
             "repro-report.json", "coverage.json", "osv-native-advisories.json",
-            "inventory.json", "HARDWARE-ACCEPTANCE.md", "RELEASE_NOTES.md"}
+            "inventory.json", "RELEASE_NOTES.md"}
 
 
 def require(ok, message):
