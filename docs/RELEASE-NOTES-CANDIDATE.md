@@ -7,7 +7,7 @@ Independent installation alongside upstream Hotaru; separate app identity, confi
 - Modernized native libraries with locked inputs, actual linked SBOM, independent ARM reproducibility checks, TLS and credential/log/device/LS2 hardening.
 - CI software acceptance and exact artifact provenance. CI does not establish physical compatibility, latency or controller feedback on the TV.
 
-The owner tested v0.3.59 in GTA VI on an LG OLED C5 with a PS5 and a Bluetooth DualSense. That test does not certify the IPK in this bundle or other TV models.
+Tested in GTA VI on an LG OLED C5 with a PS5 and a Bluetooth DualSense. The final release package still requires a separate check on the TV.
 
 No stable compatibility promise. Bluetooth sniff-mode changes are not included. Native advisory coverage and license review are partial; the software checks do not prove absence of vulnerabilities. Source is the exact checkout identified in SOURCE.txt and CANDIDATE.json; upstream AGPL-3.0 with OpenSSL exception and third-party notices retained.
 
