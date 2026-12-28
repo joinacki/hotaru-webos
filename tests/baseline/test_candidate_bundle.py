@@ -5,11 +5,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from candidate_bundle import APP, MATCH_KEYS, REPO, inspect, sha
 from test_identity import package
+import historical_promotion as historical
 
 SOURCE, CHECKOUT = "1" * 40, "2" * 40
 VERSION, RUN = "0.3.1", "123"
@@ -101,6 +103,52 @@ class Candidate(unittest.TestCase):
         (self.folder / "extra").write_text("unexpected")
         with self.assertRaisesRegex(ValueError, "inventory"):
             self.verify()
+
+    def test_untriaged_finding_still_blocks_default_release(self):
+        self.modify("inventory.json", lambda x: x["Results"].append({
+            "Target": "unknown", "Misconfigurations": [{"ID": "DS-0002", "Severity": "HIGH", "Status": "FAIL"}]}))
+        args = [str(self.folder), "--source", SOURCE, "--checkout", CHECKOUT,
+                "--version", VERSION, "--run-id", RUN]
+        subprocess.run([sys.executable, str(SCRIPT), "assemble"] + args, check=True, capture_output=True)
+        for extra in ([], ["--historical-triage"]):
+            result = subprocess.run([sys.executable, str(SCRIPT), "verify"] + args +
+                                    ["--approved-sha256", self.digest] + extra, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+
+    def test_historical_exact_multiset(self):
+        targets = []
+        for distro, counts in historical.REVIEWED_COUNTS.items():
+            findings = [{"ID": rule, "Severity": level, "Status": "FAIL"}
+                        for (rule, level), count in zip(historical.RULES, counts) for _ in range(count)]
+            targets.append({"Target": "chiaki-ng/scripts/Dockerfile." + distro,
+                            "Misconfigurations": findings})
+        inventory = {"Results": targets}
+        self.assertEqual(sum(len(x["Misconfigurations"]) for x in targets), 38)
+        historical.verify_findings(inventory)
+        for change in (
+                lambda x: x[0]["Misconfigurations"].pop(),
+                lambda x: x[0]["Misconfigurations"].append(x[0]["Misconfigurations"][0]),
+                lambda x: x[0].update(Target="src/main.c"),
+                lambda x: x[0].update(Vulnerabilities=[{"ID": "CVE-fixture"}]),
+                lambda x: x[0]["Misconfigurations"][0].update(Status="PASS"),
+                lambda x: x[0]["Misconfigurations"][0].update(Severity="CRITICAL")):
+            copy = json.loads(json.dumps(targets))
+            change(copy)
+            with self.assertRaises(ValueError):
+                historical.verify_findings({"Results": copy})
+
+    def test_historical_tree_exact_allowlist(self):
+        paths = b"\0".join(p.encode() for p in historical.RELEASE_PATHS) + b"\0"
+        with patch.object(historical.subprocess, "check_output", side_effect=[b"", paths]):
+            historical.verify_tree(ROOT)
+        for bad in (paths + b"src/main.c\0", b"scripts/candidate_bundle.py\0"):
+            with patch.object(historical.subprocess, "check_output", side_effect=[b"", bad]):
+                with self.assertRaisesRegex(ValueError, "tree mismatch"):
+                    historical.verify_tree(ROOT)
+        with patch.object(historical.subprocess, "check_output",
+                          side_effect=subprocess.CalledProcessError(1, ["git"])):
+            with self.assertRaises(subprocess.CalledProcessError):
+                historical.verify_tree(ROOT)
 
     def test_verify_owner_hash_and_record(self):
         base = [sys.executable, str(SCRIPT)]

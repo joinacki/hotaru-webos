@@ -9,6 +9,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/baseline"))
 from validate_ipk import archive_member, outer_members, validate
+from historical_promotion import verify_historical
 
 APP = "com.joinacki.hotaru.enhanced"
 REPO = "joinacki/hotaru-webos"
@@ -116,17 +117,24 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--approved-sha256")
+    parser.add_argument("--historical-triage", action="store_true")
     args = parser.parse_args()
     record = inspect(args.folder, args.source, args.checkout, args.version, args.run_id)
     path = args.folder / "CANDIDATE.json"
     if args.mode == "assemble":
+        require(not args.historical_triage, "historical triage is release verification only")
         require(not path.exists(), "candidate record already exists")
         path.write_text(json.dumps(record, sort_keys=True, indent=2) + "\n")
     else:
         require(read(path) == record, "candidate record mismatch")
         require(args.approved_sha256 == record["ipk_sha256"], "owner-approved IPK hash mismatch")
-        require(not any(record["trivy_inventory_counts"].values()) and not record["native_trivy_findings"],
-                "Trivy findings require manual triage before publishing")
+        require(not record["native_trivy_findings"] and not record["trivy_inventory_counts"]["Vulnerabilities"],
+                "Native or inventory vulnerability findings prohibit publication")
+        if args.historical_triage:
+            verify_historical(ROOT, args.folder, record)
+        else:
+            require(not any(record["trivy_inventory_counts"].values()),
+                    "Trivy findings require manual triage before publishing")
     print("CANDIDATE_BUNDLE=PASS")
     print("IPK_SHA256=" + record["ipk_sha256"])
     print("HARDWARE_ACCEPTANCE=NOT_RUN (CI cannot attest physical hardware)")
