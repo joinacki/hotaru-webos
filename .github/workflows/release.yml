@@ -20,6 +20,11 @@ on:
         required: true
         type: boolean
         default: false
+      historical_triage:
+        description: "Use the reviewed one-time v0.3.63 historical candidate record only"
+        required: true
+        type: boolean
+        default: false
       draft:
         description: "Create as draft release"
         required: true
@@ -52,6 +57,7 @@ jobs:
           APPROVED_COMMIT: ${{ inputs.approved_commit }}
           APPROVED_SHA: ${{ inputs.approved_ipk_sha256 }}
           ACCEPTED: ${{ inputs.hardware_accepted }}
+          HISTORICAL: ${{ inputs.historical_triage }}
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
@@ -59,7 +65,9 @@ jobs:
           [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$APPROVED_COMMIT" =~ ^[a-f0-9]{40}$ ]]
           [[ "$APPROVED_SHA" =~ ^[a-f0-9]{64}$ ]]
-          test "$APPROVED_COMMIT" = "$GITHUB_SHA"
+          if [ "$HISTORICAL" != true ]; then
+            test "$APPROVED_COMMIT" = "$GITHUB_SHA"
+          fi
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/accepted-run.json"
           jq -e --arg sha "$APPROVED_COMMIT" --arg repo "$GITHUB_REPOSITORY" \
             '.event == "push" and .head_branch == "main" and .head_sha == $sha and
@@ -71,7 +79,8 @@ jobs:
           echo "commit=$APPROVED_COMMIT" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ steps.run.outputs.commit }}
+          ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Download accepted package, never rebuild
         env:
@@ -84,11 +93,15 @@ jobs:
           VERSION: ${{ steps.run.outputs.version }}
           RUN_ID: ${{ inputs.ci_run_id }}
           APPROVED_SHA: ${{ inputs.approved_ipk_sha256 }}
+          HISTORICAL: ${{ inputs.historical_triage }}
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          flags=()
+          if [ "$HISTORICAL" = true ]; then flags+=(--historical-triage); fi
           python3 scripts/candidate_bundle.py verify candidate \
             --source "$COMMIT" --checkout "$COMMIT" --version "$VERSION" \
-            --run-id "$RUN_ID" --approved-sha256 "$APPROVED_SHA"
+            --run-id "$RUN_ID" --approved-sha256 "$APPROVED_SHA" "${flags[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: approved-package
